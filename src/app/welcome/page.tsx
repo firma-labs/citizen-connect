@@ -43,8 +43,8 @@ function Welcome() {
         {/* A citizen handing in her letter. Phones: across the top of the card, flush with the text below, with the
             print's white border and hairline edge on the other three sides. Wide screens: beside
             the text, in the full frame like the gallery photos. */}
-        <div className="-mx-6 -mt-6 mb-6 rounded-t-[var(--radius-hero)] border border-b-0 border-ink/15 bg-white px-1.5 pt-1.5 sm:-mx-10 sm:-mt-10 sm:mb-8 lg:photo-frame lg:order-last lg:m-0 lg:border-0">
-          <div className="relative aspect-[16/9] overflow-hidden rounded-t-[calc(var(--radius-hero)-7px)] bg-surface-container lg:photo-frame-inner lg:aspect-[4/3]">
+        <div className="-mx-6 -mt-6 mb-6 rounded-t-[var(--radius-hero)] border border-b-0 border-ink/15 bg-white px-[3px] pt-[3px] sm:-mx-10 sm:-mt-10 sm:mb-8 lg:photo-frame lg:order-last lg:m-0 lg:border-0">
+          <div className="relative aspect-[16/9] overflow-hidden rounded-t-[calc(var(--radius-hero)-4px)] bg-surface-container lg:photo-frame-inner lg:aspect-[4/3]">
             <Image
               src={DARBAR_HERO.src}
               alt={t(DARBAR_HERO.alt)}
