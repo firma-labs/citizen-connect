@@ -31,7 +31,7 @@ const WRAP = "mx-auto w-full max-w-[72rem] px-5 lg:px-8";
 const RAIL =
   "-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain scroll-smooth px-5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:mx-0 lg:overflow-visible lg:px-0";
 
-/** Photos from Janata Darbar sessions, in public/darbar. `pos`: what to keep in view when the photo is cropped tall. */
+/** Photos from Janata Darbar sessions, in public/darbar. `pos`: what to keep in view when the photo is cropped narrow. */
 const HERO_PHOTOS: { src: string; alt: MessageKey; pos: string }[] = [
   { src: "/darbar/letter.jpg", alt: "welcome.photos.alt.letter", pos: "object-[52%_50%]" },
   { src: "/darbar/elder.jpg", alt: "welcome.photos.alt.elder", pos: "object-[50%_50%]" },
@@ -679,45 +679,98 @@ function MonthlyTrend({ monthly }: { monthly: ResolutionFigures["monthly"] }) {
 
 /* ---- Photos from the Darbar ------------------------------------------------- */
 
-/** Real photos from the sessions as picture cards with the caption on them: a swipe rail on phones, one large and four small on wide screens. */
+/** A sideways swipe on the featured photo this long (px) moves to the next or previous photo. */
+const SWIPE_PX = 40;
+
+/**
+ * Real photos from the sessions, shown the way the live landing page shows
+ * them on phones: one large featured photo framed like a print (white border,
+ * soft shadow) with its caption on it, and a strip of small framed thumbnails
+ * underneath to pick from. The featured photo also moves with its arrow
+ * buttons, a sideways swipe, or the arrow keys; photos cross-fade. Up-and-down
+ * swipes still scroll the page (touch-action: pan-y). Same on wide screens,
+ * with a wider photo.
+ */
 function Photos() {
   const { t, num } = useI18n();
-  const { track, current, onScroll, goTo } = useRail<HTMLUListElement>();
   const total = DARBAR_PHOTOS.length;
+  const [current, setCurrent] = useState(0);
+  const downX = useRef<number | null>(null);
+  const step = (d: number) => setCurrent((c) => (c + d + total) % total);
+  const arrow =
+    "absolute top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink shadow-[var(--elevation-1)] transition-colors hover:bg-white active:bg-white lg:h-12 lg:w-12";
+
   return (
     <section id="photos" aria-labelledby="photos-h" aria-roledescription="carousel" className={`${WRAP} scroll-mt-4 pt-10 lg:pt-20`}>
       <SectionHead id="photos-h" title={t("welcome.photos.title")} note={t("welcome.photos.note")} />
-      <ul ref={track} onScroll={onScroll} className={`${RAIL} mt-5 lg:mt-7 lg:grid lg:h-[33rem] lg:grid-cols-4 lg:grid-rows-2 lg:gap-4`}>
-        {DARBAR_PHOTOS.map((p, i) => (
-          <li
-            key={p.src}
-            aria-roledescription="slide"
-            aria-label={t("welcome.photos.slide", { n: num(i + 1), total: num(total) })}
-            className={`group relative aspect-[4/5] w-[76%] shrink-0 snap-center overflow-hidden rounded-[24px] bg-[#15161c] sm:w-[20rem] lg:aspect-auto lg:w-auto ${i === 0 ? "lg:col-span-2 lg:row-span-2" : ""}`}
-          >
+      <div className="photo-frame mt-5 lg:mt-7">
+        <div
+          role="group"
+          aria-roledescription="slide"
+          aria-label={t("welcome.photos.slide", { n: num(current + 1), total: num(total) })}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              step(e.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
+          onPointerDown={(e) => (downX.current = e.clientX)}
+          onPointerUp={(e) => {
+            const from = downX.current;
+            downX.current = null;
+            if (from !== null && Math.abs(e.clientX - from) > SWIPE_PX) step(e.clientX < from ? 1 : -1);
+          }}
+          onPointerCancel={() => (downX.current = null)}
+          style={{ touchAction: "pan-y" }}
+          className="photo-frame-inner relative aspect-[4/3] select-none overflow-hidden bg-ink outline-offset-8 lg:aspect-[2/1]"
+        >
+          {DARBAR_PHOTOS.map((p, i) => (
             <Image
+              key={p.src}
               src={p.src}
-              alt={t(p.alt)}
+              alt={i === current ? t(p.alt) : ""}
+              aria-hidden={i === current ? undefined : true}
               fill
-              sizes={i === 0 ? "(min-width: 1024px) 36rem, 80vw" : "(min-width: 1024px) 18rem, 80vw"}
-              className={`object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05] motion-reduce:transition-none motion-reduce:group-hover:scale-100 ${p.pos}`}
+              sizes="(min-width: 1024px) 70rem, 100vw"
+              draggable={false}
+              className={`pointer-events-none object-cover transition-opacity duration-500 motion-reduce:transition-none ${i === current ? "opacity-100" : "opacity-0"}`}
             />
-            <div aria-hidden className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pb-4 pt-20">
-              <p className={`font-display font-semibold leading-snug text-white ${i === 0 ? "text-[1.12rem] lg:max-w-md lg:text-[1.5rem]" : "text-[1.12rem] lg:text-[1rem]"}`}>{t(p.alt)}</p>
-            </div>
-            <p aria-hidden className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.8rem] font-semibold tabular-nums text-white backdrop-blur-sm">
-              {num(i + 1)} / {num(total)}
+          ))}
+          {/* Caption on the photo, over a dark fade so it reads on any picture. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-4 pb-3.5 pt-14 lg:px-7 lg:pb-6 lg:pt-24">
+            <p aria-live="polite" className="font-display text-[1.02rem] font-semibold leading-snug text-white lg:text-[1.5rem]">
+              {t(DARBAR_PHOTOS[current].alt)}
             </p>
+          </div>
+          <p aria-hidden className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.82rem] font-semibold tabular-nums text-white lg:right-4 lg:top-4">
+            {num(current + 1)} / {num(total)}
+          </p>
+          <button type="button" onClick={() => step(-1)} aria-label={t("welcome.photos.prev")} className={`${arrow} left-2.5 lg:left-4`}>
+            <Icon name="back" size={22} />
+          </button>
+          <button type="button" onClick={() => step(1)} aria-label={t("welcome.photos.next")} className={`${arrow} right-2.5 lg:right-4`}>
+            <Icon name="next" size={22} />
+          </button>
+        </div>
+      </div>
+      <ul className="mt-3.5 grid grid-cols-5 gap-2 lg:mx-auto lg:mt-5 lg:max-w-2xl lg:gap-3.5">
+        {DARBAR_PHOTOS.map((p, i) => (
+          <li key={p.src}>
+            <button
+              type="button"
+              onClick={() => setCurrent(i)}
+              aria-label={t("welcome.photos.goTo", { n: num(i + 1), total: num(total) })}
+              aria-current={i === current ? "true" : undefined}
+              className={`block w-full rounded-[12px] bg-white p-[3px] transition-[opacity,transform,box-shadow] duration-200 motion-reduce:transition-none ${i === current ? "-translate-y-1 shadow-[var(--elevation-3)] outline-2 outline-offset-1 outline-[#c8321e]" : "opacity-70 shadow-[var(--elevation-1)] hover:opacity-100"}`}
+            >
+              <span className="relative block aspect-square overflow-hidden rounded-[9px] bg-surface-container lg:aspect-[4/3]">
+                <Image src={p.src} alt="" fill sizes="(min-width: 1024px) 9rem, 20vw" className={`object-cover ${p.pos}`} />
+              </span>
+            </button>
           </li>
         ))}
       </ul>
-      <Dashes
-        count={total}
-        current={current}
-        goTo={goTo}
-        label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })}
-        className="mt-2 justify-center lg:hidden"
-      />
     </section>
   );
 }
