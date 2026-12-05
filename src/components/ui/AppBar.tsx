@@ -48,30 +48,33 @@ export function AppBar({
         ) : publicPage ? (
           <Avatar />
         ) : (
-          <Link href="/" aria-label={t("app.name")} className="rounded-full">
+          <Link href="/" aria-label={t("app.name")} className="flex shrink-0 rounded-full">
             <Avatar />
           </Link>
         )}
-        <div className="min-w-[5rem] flex-1 basis-0">
+        {/* No fixed minimum: the block is at least as wide as its title, so on a
+            narrow phone the controls move to a second line rather than the title being cut. */}
+        <div className="max-w-full flex-1 basis-0">
           <p className="truncate text-[1.08rem] font-semibold leading-tight tracking-tight">
             {t(title ?? "app.name")}
           </p>
-          {/* Two lines at most: the name and title stay readable beside the controls on a phone. */}
-          <p className="line-clamp-2 text-[0.78rem] leading-[1.25] text-ink-3">
+          {/* Whose Darbar this is. On a phone the staff bar has no room for it beside
+              the controls; citizen pages (fewer controls) always show it. */}
+          <p className={`line-clamp-2 text-[0.78rem] leading-[1.25] text-ink-3 ${publicPage ? "" : "hidden sm:block"}`}>
             {t("app.office")}
           </p>
         </div>
         {!publicPage && <DesktopNav />}
-        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
           {!publicPage && <Connection />}
-          <LanguageMenu />
+          <LanguageMenu compact={!publicPage} />
           {/* Settings sits in the top bar: the bottom bar holds the five working screens. */}
           {!publicPage && (
             <Link
               href="/settings"
               aria-label={t("nav.settings")}
               title={t("nav.settings")}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-2 transition-colors hover:bg-ink/5"
+              className="grid h-10 w-9 shrink-0 place-items-center rounded-full text-ink-2 transition-colors hover:bg-ink/5 sm:w-10"
             >
               <Icon name="gear" size={22} />
             </Link>
@@ -100,7 +103,7 @@ function BackLink({ fallback }: { fallback: string }) {
         e.preventDefault();
         router.back();
       }}
-      className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-ink transition-colors hover:bg-ink/5 active:bg-ink/10"
+      className="-ml-1.5 grid h-12 w-11 shrink-0 place-items-center rounded-full text-ink transition-colors hover:bg-ink/5 active:bg-ink/10 sm:ml-0 sm:w-12"
     >
       <Icon name="back" size={26} />
     </Link>
@@ -119,7 +122,7 @@ function Avatar() {
   return (
     <span
       aria-hidden
-      className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent font-display text-[1.1rem] font-bold text-white shadow-[0_4px_10px_-4px_rgb(200_50_30/0.6)]"
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent font-display text-[1.05rem] font-bold text-white shadow-[0_4px_10px_-4px_rgb(200_50_30/0.6)] sm:h-11 sm:w-11 sm:text-[1.1rem]"
     >
       ज
     </span>
@@ -164,7 +167,7 @@ export function BottomNav() {
         <Link
           href={n.href}
           aria-current={active ? "page" : undefined}
-          className={`relative flex h-[66px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-[min(0.72rem,14px)] leading-tight ${active ? "font-bold text-ink" : "font-medium text-ink-3"}`}
+          className={`relative flex h-[66px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-[min(0.66rem,13px)] leading-tight tracking-[-0.01em] ${active ? "font-bold text-ink" : "font-medium text-ink-3"}`}
         >
           <span className={`grid h-7 w-full max-w-14 place-items-center rounded-full transition-colors ${active ? "bg-primary-container text-on-primary-container" : ""}`}>
             <Icon name={n.icon} size={22} />
@@ -191,7 +194,7 @@ export function BottomNav() {
           <Link
             href="/capture"
             aria-current={path === "/capture" ? "page" : undefined}
-            className="flex h-[66px] min-w-0 flex-col items-center justify-end gap-1 pb-[9px] text-center text-[min(0.72rem,14px)] font-bold leading-tight text-ink"
+            className="flex h-[66px] min-w-0 flex-col items-center justify-end gap-1 pb-[9px] text-center text-[min(0.66rem,13px)] font-bold leading-tight tracking-[-0.01em] text-ink"
           >
             <span className="-mt-7 grid h-[54px] w-[54px] shrink-0 place-items-center rounded-full bg-primary text-on-primary shadow-[0_8px_18px_-6px_rgb(21_22_28/0.7)] ring-4 ring-white">
               <Icon name="camera" size={25} />
@@ -240,7 +243,7 @@ function Connection() {
     <Link
       href="/queue"
       title={label}
-      className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.85rem] font-medium ${online ? (pending ? "bg-marigold-50 text-marigold-700" : "text-ink-2") : "bg-ink text-white"}`}
+      className={`flex h-10 items-center gap-1.5 rounded-full px-2 text-[0.85rem] font-medium sm:px-3 ${online ? (pending ? "bg-marigold-50 text-marigold-700" : "text-ink-2") : "bg-ink text-white"}`}
     >
       {online ? (
         <span
@@ -257,7 +260,11 @@ function Connection() {
   );
 }
 
-function LanguageMenu() {
+/** Short language labels for the staff bar on a phone, each in its own script. */
+const LOCALE_SHORT: Record<string, string> = { mr: "मरा", en: "EN", hi: "हिं" };
+
+/** `compact`: on a phone show the short label (the full name is in the menu and the button's name). */
+function LanguageMenu({ compact = false }: { compact?: boolean }) {
   const { t, locale, setLocale } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -287,10 +294,11 @@ function LanguageMenu() {
         aria-expanded={open}
         aria-label={`${t("lang.label")}: ${current.name}`}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 items-center gap-1.5 rounded-full bg-surface-container px-3.5 font-medium text-ink transition-colors hover:bg-surface-container-high"
+        className={`flex h-10 items-center gap-1.5 rounded-full bg-surface-container font-medium text-ink transition-colors hover:bg-surface-container-high ${compact ? "px-2.5 sm:px-3.5" : "px-3.5"}`}
       >
         <Icon name="globe" size={18} />
-        <span className="text-[0.92rem]">{current.name}</span>
+        {compact && <span className="text-[0.92rem] sm:hidden">{LOCALE_SHORT[locale] ?? current.name}</span>}
+        <span className={`text-[0.92rem] ${compact ? "hidden sm:inline" : ""}`}>{current.name}</span>
       </button>
       {open && (
         <ul

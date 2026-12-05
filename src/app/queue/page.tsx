@@ -52,7 +52,7 @@ export default function QueuePage() {
             )}
           </Button>
         </div>
-        <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2.5 sm:gap-3">
+        <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2 sm:gap-3">
           <StatTile tone="peach" value={num(office.toCheck)} label={t("status.read")} />
           <StatTile tone="sky" value={num(office.reading)} label={t("status.reading")} />
           <StatTile tone="mint" value={num(office.routed)} label={t("status.routed")} />

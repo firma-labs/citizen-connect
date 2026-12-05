@@ -11,7 +11,7 @@ import { isOverdue } from "@/lib/dashboard";
 import { RescanPanel } from "@/components/RescanPanel";
 import { AppBar, Screen } from "@/components/ui/AppBar";
 import { Button } from "@/components/ui/Button";
-import { Field, SectionTitle, inputClass, type Attention } from "@/components/ui/Field";
+import { Field, SectionTitle, inputClass, selectClass, type Attention } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
 import { StatusTag } from "@/components/ui/StatusTag";
@@ -468,7 +468,7 @@ function Verify() {
                   <div className="grid gap-5 sm:grid-cols-2 [&>*]:min-w-0">
                     <TextField id="letter_date" label="field.date" form={form} set={set} attention={attentionOf("letter_date")} type="date" />
                     <Field id="language" label="field.language">
-                      <select id="language" value={form.language} onChange={(e) => set("language", e.target.value as VerifiedFields["language"])} className={inputClass()}>
+                      <select id="language" value={form.language} onChange={(e) => set("language", e.target.value as VerifiedFields["language"])} className={selectClass()}>
                         {LANGUAGES.map((l) => (
                           <option key={l.code} value={l.code}>
                             {refLabel(l, locale)}
@@ -489,7 +489,7 @@ function Verify() {
                 <section className="space-y-5">
                   <SectionTitle k="section.routing" />
                   <Field id="category" label="field.category" attention={attentionOf("category")}>
-                    <select id="category" value={form.category} onChange={(e) => set("category", e.target.value as VerifiedFields["category"])} className={inputClass(attentionOf("category"))}>
+                    <select id="category" value={form.category} onChange={(e) => set("category", e.target.value as VerifiedFields["category"])} className={selectClass(attentionOf("category"))}>
                       {CATEGORIES.map((c) => (
                         <option key={c.code} value={c.code}>
                           {refLabel(c, locale)}
@@ -498,7 +498,7 @@ function Verify() {
                     </select>
                   </Field>
                   <Field id="department" label="field.department" attention={attentionOf("department")}>
-                    <select id="department" value={form.department} onChange={(e) => set("department", e.target.value as VerifiedFields["department"])} className={inputClass(attentionOf("department"))}>
+                    <select id="department" value={form.department} onChange={(e) => set("department", e.target.value as VerifiedFields["department"])} className={selectClass(attentionOf("department"))}>
                       {DEPARTMENTS.map((d) => (
                         <option key={d.code} value={d.code}>
                           {refLabel(d, locale)} — {t("field.days", { d: d.sla })}

@@ -124,6 +124,17 @@
   border-radius: var(--radius-panel);
 }
 
+/* Dropdowns: our own arrow, set in from the rounded edge (the browser's sits
+   hard against it). Used through selectClass() in ui/Field.tsx. */
+@utility select-arrow {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234b5068' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 1.15rem;
+  text-overflow: ellipsis;
+}
+
 /* Depth only says "this opens something" (Material 3 elevated card). Cards
    that just show information stay flat (.card).
    .card-elevated: a lighter surface with a resting shadow, for a card or a
