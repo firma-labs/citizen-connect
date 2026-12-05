@@ -109,6 +109,21 @@
   border-radius: var(--radius-panel);
   box-shadow: var(--elevation-1);
 }
+/* A photo shown like a print: white border, a hairline edge and a soft,
+   layered shadow that lifts it off the page. The picture inside uses
+   .photo-frame-inner so its corners follow the frame's. */
+@utility photo-frame {
+  background-color: #fff;
+  padding: 6px;
+  border-radius: var(--radius-panel);
+  box-shadow:
+    0 0 0 1px rgb(28 31 51 / 0.06),
+    0 2px 4px rgb(28 31 51 / 0.08),
+    0 14px 28px -12px rgb(28 31 51 / 0.3);
+}
+@utility photo-frame-inner {
+  border-radius: calc(var(--radius-panel) - 6px);
+}
 @utility raised {
   box-shadow: var(--elevation-1);
   transition:
