@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { PublicFooter } from "@/components/PublicFooter";
 import { InitialsAvatar, StepArt, StoryArt, type StepArtKind } from "@/components/StoryArt";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useIsStaff } from "@/lib/client/session";
@@ -24,6 +23,10 @@ import { SAMPLE_STORIES, sampleFigures, type ResolutionFigures } from "@/lib/sto
 
 /** Below this many real applications the figures say little; sample ones (labelled) are shown instead. */
 const MIN_FOR_LIVE_FIGURES = 10;
+
+/** How long each photo at the top stays before the next one, and how long a photo the visitor picked is held (ms). */
+const HERO_MS = 4500;
+const HERO_HOLD_MS = 12000;
 
 /** Page column. */
 const WRAP = "mx-auto w-full max-w-[72rem] px-5 lg:px-8";
@@ -79,10 +82,8 @@ export default function MockLandingPage() {
           <Figures />
           <Photos />
           <Stories />
-          <Staff />
-          <div className={`${WRAP} pb-32 lg:pb-12`}>
-            <PublicFooter />
-          </div>
+          <Actions />
+          <Footer />
         </div>
       </main>
       <BottomNav />
@@ -206,14 +207,26 @@ function Hero() {
   const { t, num, locale } = useI18n();
   const total = HERO_PHOTOS.length;
   const [current, setCurrent] = useState(0);
-  const [auto, setAuto] = useState(true);
-  // The photo changes by itself every few seconds until the visitor picks one
-  // (and not at all when the device asks for less motion).
+  const [auto, setAuto] = useState(false);
+  const [picks, setPicks] = useState(0);
+  // The photo changes by itself every few seconds, and the current dash fills
+  // up to show it is about to. Picking a photo holds it for a while, then the
+  // show carries on. Not at all when the device asks for less motion.
   useEffect(() => {
-    if (!auto || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const id = setInterval(() => setCurrent((c) => (c + 1) % total), 6500);
-    return () => clearInterval(id);
-  }, [auto, total]);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = setTimeout(() => setAuto(true), picks ? HERO_HOLD_MS : 0);
+    return () => clearTimeout(id);
+  }, [picks]);
+  useEffect(() => {
+    if (!auto) return;
+    const id = setTimeout(() => setCurrent((c) => (c + 1) % total), HERO_MS);
+    return () => clearTimeout(id);
+  }, [auto, current, total]);
+  const pick = (i: number) => {
+    setAuto(false);
+    setPicks((n) => n + 1);
+    setCurrent(i);
+  };
 
   return (
     <section aria-labelledby="hero-h" className="relative isolate overflow-hidden bg-[#15161c] text-white">
@@ -248,10 +261,11 @@ function Hero() {
           </h1>
           <p className="mt-1 max-w-[22rem] text-[1.2rem] font-semibold leading-snug text-white [text-shadow:0_1px_12px_rgb(0_0_0/0.6)] lg:mt-2 lg:max-w-none lg:text-balance lg:text-[1.45rem]">{t("welcome.tagline")}</p>
           <p className="mt-4 hidden text-[1.05rem] text-white/85 lg:block">{t("welcome.lead")}</p>
-          {/* Phones: the gap above this row is where the photo shows through. */}
-          <div className="mt-[10.5rem] flex items-center gap-3 lg:mt-7">
-            <Dashes dark count={total} current={current} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} goTo={(i) => (setAuto(false), setCurrent(i))} />
-            <p aria-hidden className="min-w-0 flex-1 truncate text-[0.82rem] text-white/85 [text-shadow:0_1px_6px_rgb(0_0_0/0.8)]">
+          {/* Phones: the gap above this row is where the photo shows through; the row
+              sits on a dark strip so the caption reads over light parts of a photo. */}
+          <div className="-mx-1 mt-[9.25rem] flex min-h-[3.1rem] items-center gap-3 rounded-[16px] bg-[#15161c]/60 px-3 py-1 backdrop-blur-sm lg:mx-0 lg:mt-7 lg:min-h-0 lg:rounded-none lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+            <Dashes dark count={total} current={current} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} goTo={pick} fillMs={auto ? HERO_MS : undefined} />
+            <p aria-hidden className="line-clamp-2 min-w-0 flex-1 text-[0.82rem] leading-snug text-white/90 [text-shadow:0_1px_6px_rgb(0_0_0/0.8)]">
               {t(HERO_PHOTOS[current].alt)}
             </p>
           </div>
@@ -340,6 +354,7 @@ function Dashes({
   goTo,
   label,
   dark,
+  fillMs,
   className = "",
 }: {
   count: number;
@@ -347,25 +362,46 @@ function Dashes({
   goTo?: (i: number) => void;
   label?: (n: number) => string;
   dark?: boolean;
+  /** When set, the current dash fills up over this long (ms): the set moves on by itself. */
+  fillMs?: number;
   className?: string;
 }) {
-  const dash = (i: number) =>
-    `block h-1 rounded-full transition-all duration-300 motion-reduce:transition-none ${
-      i === current ? `w-7 ${dark ? "bg-[#f2a31b]" : "bg-[#c8321e]"}` : `w-3 ${dark ? "bg-white/60" : "bg-ink/20"}`
-    }`;
+  const on = dark ? "bg-[#f2a31b]" : "bg-[#c8321e]";
+  const off = dark ? "bg-white/60" : "bg-ink/20";
+  const dash = (i: number) => {
+    const size = `block h-1 overflow-hidden rounded-full transition-all duration-300 motion-reduce:transition-none ${i === current ? "w-7" : "w-3"}`;
+    if (i === current && fillMs) {
+      return (
+        <span className={`${size} ${off}`}>
+          <DashFill key={current} ms={fillMs} className={on} />
+        </span>
+      );
+    }
+    return <span className={`${size} ${i === current ? on : off}`} />;
+  };
   return (
     <div aria-hidden={goTo ? undefined : true} className={`flex shrink-0 items-center gap-1.5 ${className}`}>
       {Array.from({ length: count }, (_, i) =>
         goTo ? (
           <button key={i} type="button" onClick={() => goTo(i)} aria-label={label?.(i + 1)} aria-current={i === current ? "true" : undefined} className="grid h-9 place-items-center rounded-full">
-            <span className={dash(i)} />
+            {dash(i)}
           </button>
         ) : (
-          <span key={i} className={dash(i)} />
+          <span key={i}>{dash(i)}</span>
         ),
       )}
     </div>
   );
+}
+
+/** The part of a dash that grows from left to right while its photo is showing. */
+function DashFill({ ms, className }: { ms: number; className: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const a = ref.current?.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: ms, easing: "linear", fill: "forwards" });
+    return () => a?.cancel();
+  }, [ms]);
+  return <span ref={ref} className={`block h-full w-full origin-left rounded-full ${className}`} />;
 }
 
 /** A round picture in a ring, like a story highlight: the ring is coloured when `active`. */
@@ -862,40 +898,97 @@ function Stories() {
           </li>
         ))}
       </ul>
-      <p className="mt-1 lg:mt-7">
-        <Link href="/track" className="inline-flex items-center gap-1.5 font-semibold text-[#a62816] underline-offset-4 hover:underline">
-          {t("welcome.stories.cta")}
-          <Icon name="next" size={18} />
-        </Link>
-      </p>
+      <Dashes
+        count={total}
+        current={current}
+        goTo={goTo}
+        label={(n) => t("welcome.stories.goTo", { n: num(n), total: num(total) })}
+        className="-mt-3 justify-center lg:hidden"
+      />
     </section>
   );
 }
 
-/* ---- Staff sign-in ---------------------------------------------------------- */
+/* ---- What next: check an application, or staff sign-in ---------------------- */
 
-function Staff() {
+/**
+ * The two things a visitor can do from here, as a pair of cards: citizens check
+ * their application (the accent colour, as on the Status button), staff sign in.
+ */
+function Actions() {
   const { t } = useI18n();
   const staff = useIsStaff();
+  const card = "relative isolate flex flex-col overflow-hidden rounded-[28px] p-6 lg:rounded-[32px] lg:p-10";
+  const button = "mt-6 inline-flex min-h-13 items-center justify-center gap-2 self-start rounded-full px-6 py-2 font-display font-semibold leading-snug transition-colors sm:px-7";
   return (
-    <section id="staff" aria-labelledby="staff-h" className={`${WRAP} scroll-mt-4 pt-10 lg:pt-20`}>
-      <div className="relative isolate overflow-hidden rounded-[28px] bg-[#15161c] p-6 text-white lg:flex lg:items-center lg:justify-between lg:gap-8 lg:rounded-[32px] lg:p-10">
-        <Rosette className="-right-24 -top-28 -z-10 h-72 w-72 text-white/[0.13] lg:text-white/20" />
-        <div>
-          <h2 id="staff-h" className="font-display text-[1.35rem] font-bold leading-tight lg:text-[1.7rem]">
-            {t("welcome.staff.title")}
-          </h2>
-          <p className="mt-1.5 max-w-xl text-white/80">{t("welcome.staff.body")}</p>
-        </div>
-        <Link
-          href={staff ? "/" : "/login"}
-          className="mt-5 inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-7 font-display font-semibold text-ink transition-colors hover:bg-[#f7f2eb] lg:mt-0"
-        >
+    <div className={`${WRAP} grid gap-4 pt-8 lg:grid-cols-2 lg:gap-5 lg:pt-16`}>
+      <section aria-labelledby="check-h" className={`${card} bg-[#c8321e] text-white`}>
+        <Rosette className="-right-28 -top-32 -z-10 h-72 w-72 text-white/[0.16] lg:-right-20 lg:-top-24 lg:h-80 lg:w-80 lg:text-white/25" />
+        <h2 id="check-h" className="font-display text-[1.35rem] font-bold leading-tight lg:text-[1.7rem]">
+          {t("welcome.stories.cta")}
+        </h2>
+        <p className="mt-1.5 max-w-[22rem] flex-1">{t("welcome.status.hint")}</p>
+        <Link href="/track" className={`${button} bg-white text-[#a62816] hover:bg-[#fdece8]`}>
+          <Icon name="search" size={20} />
+          {t("welcome.status.check")}
+        </Link>
+      </section>
+
+      <section id="staff" aria-labelledby="staff-h" className={`${card} scroll-mt-4 bg-[#f7f2eb]`}>
+        <Rosette className="-right-28 -top-32 -z-10 h-72 w-72 text-[#c8321e]/[0.14] lg:-right-20 lg:-top-24 lg:h-80 lg:w-80 lg:text-[#c8321e]/20" />
+        <h2 id="staff-h" className="font-display text-[1.35rem] font-bold leading-tight lg:text-[1.7rem]">
+          {t("welcome.staff.title")}
+        </h2>
+        <p className="mt-1.5 max-w-[22rem] flex-1 text-ink-2">{t("welcome.staff.body")}</p>
+        <Link href={staff ? "/" : "/login"} className={`${button} bg-[#15161c] text-white hover:bg-[#2a2c36]`}>
           {t(staff ? "welcome.staff.open" : "welcome.staff.button")}
           <Icon name="next" size={20} />
         </Link>
+      </section>
+    </div>
+  );
+}
+
+/* ---- Footer ----------------------------------------------------------------- */
+
+/**
+ * Who runs the service and the required notices (the same content as the shared
+ * PublicFooter), on a dark band that closes the page like the figures band.
+ */
+function Footer() {
+  const { t } = useI18n();
+  const links: { href: string; key: MessageKey }[] = [
+    { href: "/privacy", key: "footer.privacy" },
+    { href: "/terms", key: "footer.terms" },
+    { href: "/accessibility", key: "footer.accessibility" },
+  ];
+  return (
+    <footer className="relative isolate mt-12 overflow-hidden bg-[#15161c] text-white lg:mt-20">
+      <div aria-hidden className="h-1 bg-[linear-gradient(90deg,#c8321e,#f2a31b,#c8321e)]" />
+      <Rosette className="-bottom-28 -right-24 -z-10 h-80 w-80 text-white/15" />
+      <div className={`${WRAP} pb-28 pt-9 lg:flex lg:items-end lg:justify-between lg:gap-10 lg:pb-12 lg:pt-12`}>
+        <div>
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#c8321e] font-display text-[1.15rem] font-bold ring-2 ring-white/85">
+              ज
+            </span>
+            <div className="min-w-0">
+              <p className="font-display text-[1.2rem] font-bold leading-tight">{t("app.name")}</p>
+              <p className="text-[0.9rem] leading-snug text-white/80">{t("footer.office")}</p>
+            </div>
+          </div>
+          <p className="mt-4 max-w-md text-[0.9rem] text-white/75">{t("footer.contact")}</p>
+        </div>
+        <nav aria-label={t("footer.nav")} className="mt-6 flex flex-col items-start gap-y-1 border-t border-white/15 pt-4 text-[0.95rem] lg:mt-0 lg:flex-row lg:gap-x-7 lg:border-0 lg:pt-0">
+          {links.map((l) => (
+            <Link key={l.href} href={l.href} className="inline-flex min-h-10 items-center gap-1 font-medium text-white/90 underline-offset-4 hover:text-white hover:underline">
+              {t(l.key)}
+              <Icon name="next" size={16} className="text-[#f2a31b] lg:hidden" />
+            </Link>
+          ))}
+        </nav>
       </div>
-    </section>
+    </footer>
   );
 }
 
