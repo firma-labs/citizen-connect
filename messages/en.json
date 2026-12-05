@@ -758,7 +758,8 @@
         "audience": "Citizens and officials at a Darbar session"
       },
       "slide": "Photo {n} of {total}",
-      "goTo": "Show photo {n} of {total}"
+      "goTo": "Show photo {n} of {total}",
+      "swipe": "Swipe the photo away to see the next"
     }
   },
   "story": {

@@ -498,34 +498,27 @@ const DARBAR_PHOTOS: { src: string; alt: MessageKey }[] = [
  * them (like the stories); wider screens show one large photo and four small.
  */
 function DarbarPhotos() {
-  const { t, num } = useI18n();
-  const { track, current, onScroll, goTo } = useCarousel();
-  const total = DARBAR_PHOTOS.length;
+  const { t } = useI18n();
   return (
-    <section aria-labelledby="darbar-photos" aria-roledescription="carousel" className="mt-10">
+    <section aria-labelledby="darbar-photos" className="mt-10">
       <h2 id="darbar-photos" className="text-[1.35rem] font-bold">
         {t("welcome.photos.title")}
       </h2>
       <p className="mt-1 text-[0.92rem] text-ink-3">{t("welcome.photos.note")}</p>
-      <ul
-        ref={track}
-        onScroll={onScroll}
-        className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain scroll-smooth px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden"
-      >
+      {/* Phones: a pile of photos to swipe away. Wider screens: all of them in a grid. */}
+      <div className="mt-4 sm:hidden">
+        <PhotoStack />
+      </div>
+      <ul className="mt-4 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">
         {DARBAR_PHOTOS.map((p, i) => (
-          <li
-            key={p.src}
-            aria-roledescription="slide"
-            aria-label={t("welcome.photos.slide", { n: num(i + 1), total: num(total) })}
-            className={`w-[85%] shrink-0 snap-center snap-always sm:w-auto ${i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}`}
-          >
+          <li key={p.src} className={i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}>
             <figure className="flex h-full flex-col">
               <div className={`relative aspect-[4/3] overflow-hidden rounded-[var(--radius-panel)] bg-surface-container ${i === 0 ? "lg:aspect-auto lg:flex-1" : ""}`}>
                 <Image
                   src={p.src}
                   alt={t(p.alt)}
                   fill
-                  sizes={i === 0 ? "(min-width: 1024px) 36rem, (min-width: 640px) 90vw, 85vw" : "(min-width: 1024px) 18rem, (min-width: 640px) 45vw, 85vw"}
+                  sizes={i === 0 ? "(min-width: 1024px) 36rem, 90vw" : "(min-width: 1024px) 18rem, 45vw"}
                   className="object-cover"
                 />
               </div>
@@ -534,8 +527,143 @@ function DarbarPhotos() {
           </li>
         ))}
       </ul>
-      <CarouselDots count={total} current={current} goTo={goTo} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} />
     </section>
+  );
+}
+
+/** How far (share of the card's width) a drag must go to throw the photo away; a quick flick also counts. */
+const THROW_AT = 0.28;
+const FLICK_PX_PER_MS = 0.5;
+const THROW_MS = 260;
+
+/**
+ * The Darbar photos as a pile on phones. Drag or flick the top photo off
+ * either side and it goes to the back of the pile, showing the next; a short
+ * drag springs back. Up-and-down swipes still scroll the page (touch-action:
+ * pan-y). The dots show which photo is on top and bring any one to the top;
+ * arrow keys work on the focused photo. With reduced motion it just changes.
+ */
+function PhotoStack() {
+  const { t, num } = useI18n();
+  const total = DARBAR_PHOTOS.length;
+  // order[0] is the photo on top.
+  const [order, setOrder] = useState(() => DARBAR_PHOTOS.map((_, i) => i));
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [leaving, setLeaving] = useState<-1 | 1 | null>(null);
+  // The top photo's width, measured when a drag starts (how far counts as "away").
+  const [width, setWidth] = useState(300);
+  const start = useRef<{ x: number; t: number } | null>(null);
+
+  const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const next = () => setOrder((o) => [...o.slice(1), o[0]]);
+
+  function throwAway(dir: -1 | 1) {
+    if (leaving) return;
+    if (reduced()) {
+      next();
+      setDx(0);
+      return;
+    }
+    setLeaving(dir);
+    setTimeout(() => {
+      next();
+      setLeaving(null);
+      setDx(0);
+    }, THROW_MS);
+  }
+
+  function bringToTop(i: number) {
+    setOrder((o) => {
+      const k = o.indexOf(i);
+      return [...o.slice(k), ...o.slice(0, k)];
+    });
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (leaving || (e.pointerType === "mouse" && e.button !== 0)) return;
+    start.current = { x: e.clientX, t: performance.now() };
+    setWidth(e.currentTarget.offsetWidth || 300);
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!start.current) return;
+    setDx(e.clientX - start.current.x);
+  }
+  function onPointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    const s = start.current;
+    start.current = null;
+    setDragging(false);
+    if (!s || e.type === "pointercancel") return setDx(0);
+    const moved = e.clientX - s.x;
+    const speed = Math.abs(moved) / Math.max(1, performance.now() - s.t);
+    if (Math.abs(moved) > width * THROW_AT || (Math.abs(moved) > 24 && speed > FLICK_PX_PER_MS)) throwAway(moved < 0 ? -1 : 1);
+    else setDx(0);
+  }
+
+  // How far the top photo is on its way out (0..1): the next one grows into place.
+  const progress = leaving ? 1 : Math.min(1, Math.abs(dx) / (width * 0.5));
+  const top = order[0];
+
+  return (
+    <div aria-roledescription="carousel">
+      <div className="relative mx-2 aspect-[4/3] pb-0">
+        {order
+          .slice(0, 3)
+          .map((photo, depth) => ({ photo, depth }))
+          .reverse()
+          .map(({ photo, depth }) => {
+            const p = DARBAR_PHOTOS[photo];
+            const isTop = depth === 0;
+            // The pile underneath: smaller, lower, turned a little either way; one step up as the top photo leaves.
+            const d = isTop ? 0 : Math.max(0, depth - progress);
+            const transform = isTop
+              ? leaving
+                ? `translateX(${leaving * 130}%) rotate(${leaving * 16}deg)`
+                : `translateX(${dx}px) rotate(${dx / 22}deg)`
+              : `translateY(${d * 18}px) scale(${1 - d * 0.06}) rotate(${(depth % 2 ? -4 : 4) * d}deg)`;
+            return (
+              <div
+                key={p.src}
+                role={isTop ? "group" : undefined}
+                aria-roledescription={isTop ? "slide" : undefined}
+                aria-label={isTop ? t("welcome.photos.slide", { n: num(photo + 1), total: num(total) }) : undefined}
+                aria-hidden={isTop ? undefined : true}
+                tabIndex={isTop ? 0 : -1}
+                onPointerDown={isTop ? onPointerDown : undefined}
+                onPointerMove={isTop ? onPointerMove : undefined}
+                onPointerUp={isTop ? onPointerEnd : undefined}
+                onPointerCancel={isTop ? onPointerEnd : undefined}
+                onKeyDown={
+                  isTop
+                    ? (e) => {
+                        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          e.preventDefault();
+                          throwAway(e.key === "ArrowLeft" ? -1 : 1);
+                        }
+                      }
+                    : undefined
+                }
+                style={{
+                  transform,
+                  transition: dragging && isTop ? "none" : `transform ${THROW_MS}ms ease-out, opacity ${THROW_MS}ms ease-out`,
+                  opacity: isTop && leaving ? 0 : 1,
+                  touchAction: "pan-y",
+                }}
+                className={`absolute inset-0 select-none overflow-hidden rounded-[var(--radius-panel)] bg-surface-container shadow-[var(--elevation-2)] outline-offset-4 motion-reduce:!transition-none ${isTop ? "cursor-grab active:cursor-grabbing" : ""}`}
+              >
+                <Image src={p.src} alt={isTop ? t(p.alt) : ""} fill sizes="90vw" draggable={false} className="pointer-events-none object-cover" />
+              </div>
+            );
+          })}
+      </div>
+      <p aria-live="polite" className="mt-10 min-h-[2.6em] px-2 text-center text-[0.95rem] leading-snug text-ink-2">
+        {t(DARBAR_PHOTOS[top].alt)}
+      </p>
+      <CarouselDots count={total} current={top} goTo={bringToTop} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} />
+      <p className="mt-1 text-center text-[0.82rem] text-ink-3">{t("welcome.photos.swipe")}</p>
+    </div>
   );
 }
 
