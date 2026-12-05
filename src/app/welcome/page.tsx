@@ -373,13 +373,14 @@ function MonthlyTrend({ monthly }: { monthly: ResolutionFigures["monthly"] }) {
  * peeking in, no scrollbar) with dots that show where you are and jump to a
  * story. Wider screens: a two-column grid.
  */
-function Stories() {
-  const { t, num } = useI18n();
+/**
+ * A row of cards that swipes sideways on phones: which card is centred (from
+ * the scroll position, so swipes and dot taps agree) and a way to centre one.
+ */
+function useCarousel() {
   const track = useRef<HTMLUListElement>(null);
   const [current, setCurrent] = useState(0);
-  const total = SAMPLE_STORIES.length;
 
-  // Which card is centred, from the scroll position (works for swipes and dot taps alike).
   function onScroll() {
     const el = track.current;
     if (!el) return;
@@ -398,6 +399,34 @@ function Stories() {
     if (!el || !card) return;
     el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2, behavior: "smooth" });
   }
+
+  return { track, current, onScroll, goTo };
+}
+
+/** The carousel's dots: phones only (wider screens show every card in a grid). */
+function CarouselDots({ count, current, goTo, label }: { count: number; current: number; goTo: (i: number) => void; label: (n: number) => string }) {
+  return (
+    <div className="mt-3 flex justify-center gap-1 sm:hidden">
+      {Array.from({ length: count }, (_, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => goTo(i)}
+          aria-label={label(i + 1)}
+          aria-current={i === current ? "true" : undefined}
+          className="grid h-8 w-8 place-items-center rounded-full"
+        >
+          <span className={`block h-2 rounded-full transition-all duration-200 ${i === current ? "w-6 bg-primary" : "w-2 bg-ink/25"}`} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Stories() {
+  const { t, num } = useI18n();
+  const { track, current, onScroll, goTo } = useCarousel();
+  const total = SAMPLE_STORIES.length;
 
   return (
     <section aria-labelledby="stories" aria-roledescription="carousel" className="mt-10">
@@ -444,21 +473,7 @@ function Stories() {
           </li>
         ))}
       </ul>
-      {/* Dots: phones only (the grid shows every story on wider screens). */}
-      <div className="mt-3 flex justify-center gap-1 sm:hidden">
-        {SAMPLE_STORIES.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => goTo(i)}
-            aria-label={t("welcome.stories.goTo", { n: num(i + 1), total: num(total) })}
-            aria-current={i === current ? "true" : undefined}
-            className="grid h-8 w-8 place-items-center rounded-full"
-          >
-            <span className={`block h-2 rounded-full transition-all duration-200 ${i === current ? "w-6 bg-primary" : "w-2 bg-ink/25"}`} />
-          </button>
-        ))}
-      </div>
+      <CarouselDots count={total} current={current} goTo={goTo} label={(n) => t("welcome.stories.goTo", { n: num(n), total: num(total) })} />
       <p className="mt-3 text-[0.92rem]">
         <Link href="/track" className="font-semibold text-primary underline-offset-4 hover:underline">
           {t("welcome.stories.cta")}
@@ -483,16 +498,27 @@ const DARBAR_PHOTOS: { src: string; alt: MessageKey }[] = [
  * them (like the stories); wider screens show one large photo and four small.
  */
 function DarbarPhotos() {
-  const { t } = useI18n();
+  const { t, num } = useI18n();
+  const { track, current, onScroll, goTo } = useCarousel();
+  const total = DARBAR_PHOTOS.length;
   return (
-    <section aria-labelledby="darbar-photos" className="mt-10">
+    <section aria-labelledby="darbar-photos" aria-roledescription="carousel" className="mt-10">
       <h2 id="darbar-photos" className="text-[1.35rem] font-bold">
         {t("welcome.photos.title")}
       </h2>
       <p className="mt-1 text-[0.92rem] text-ink-3">{t("welcome.photos.note")}</p>
-      <ul className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
+      <ul
+        ref={track}
+        onScroll={onScroll}
+        className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain scroll-smooth px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden"
+      >
         {DARBAR_PHOTOS.map((p, i) => (
-          <li key={p.src} className={`w-[85%] shrink-0 snap-center sm:w-auto ${i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}`}>
+          <li
+            key={p.src}
+            aria-roledescription="slide"
+            aria-label={t("welcome.photos.slide", { n: num(i + 1), total: num(total) })}
+            className={`w-[85%] shrink-0 snap-center snap-always sm:w-auto ${i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}`}
+          >
             <figure className="flex h-full flex-col">
               <div className={`relative aspect-[4/3] overflow-hidden rounded-[var(--radius-panel)] bg-surface-container ${i === 0 ? "lg:aspect-auto lg:flex-1" : ""}`}>
                 <Image
@@ -508,7 +534,7 @@ function DarbarPhotos() {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-[0.8rem] text-ink-3">{t("welcome.photos.credit")}</p>
+      <CarouselDots count={total} current={current} goTo={goTo} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} />
     </section>
   );
 }
