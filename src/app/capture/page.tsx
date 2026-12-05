@@ -374,7 +374,7 @@ export default function CapturePage() {
       <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-surface/95 px-4 py-3 backdrop-blur-md lg:bottom-0">
         <div className="mx-auto flex max-w-2xl gap-3">
           {pages.length > 0 && (
-            <Button variant="danger" size="lg" icon="trash" className="px-5!" onClick={() => void discard()}>
+            <Button variant="danger" size="lg" icon="trash" className="shrink-0 whitespace-nowrap px-5!" onClick={() => void discard()}>
               {t("capture.discard")}
             </Button>
           )}
