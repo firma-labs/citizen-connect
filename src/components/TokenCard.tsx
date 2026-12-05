@@ -43,8 +43,8 @@ export function TokenCard({ token, pages, issuedAt }: { token: string; pages?: n
       <Seal className="absolute right-3 top-7 h-[5.5rem] w-[5.5rem] rotate-[-12deg]" />
       <div className="px-6 pb-6 pt-3 text-center [container-type:inline-size]">
         {/* Receipt header on the left, the office seal beside it */}
-        <div className="min-h-20 pr-24 text-left">
-          <p className="text-[1.1rem] font-bold text-indigo-800">{t("token.receipt")}</p>
+        <div className="min-h-20 pr-[5.25rem] text-left">
+          <p className="text-[1.02rem] font-bold leading-snug text-accent-deep">{t("token.receipt")}</p>
           <p className="text-[0.85rem] leading-snug text-ink-3">
             {t("app.name")} · {refLabel(v, locale)}
             {when && (

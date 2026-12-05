@@ -558,7 +558,7 @@ function Verify() {
                 {app?.extraction && (
                   <details className="card">
                     <summary className="flex min-h-14 cursor-pointer items-center gap-2 px-4 font-semibold">
-                      <Icon name="doc" className="text-indigo-700" />
+                      <Icon name="doc" className="text-ink-2" />
                       {t("verify.transcription")}
                     </summary>
                     <div className="space-y-4 border-t border-rule p-4">
@@ -670,7 +670,7 @@ function Verify() {
           <ul className="mt-3 space-y-1">
             {flagged.map((f) => (
               <li key={f.key}>
-                <a href={`#field-${f.key}`} className="inline-flex min-h-10 items-center gap-2 font-semibold text-indigo-800 underline underline-offset-4">
+                <a href={`#field-${f.key}`} className="inline-flex min-h-10 items-center gap-2 font-semibold text-ink underline underline-offset-4">
                   {t(f.label)}
                   {attentionOf(f.key) === "medium" && <span className="font-normal text-ink-3 no-underline">— {t("verify.probably")}</span>}
                 </a>

@@ -1,30 +1,57 @@
 @import "tailwindcss";
 
 /*
- * Janata Darbar design tokens — pastel system with Material 3 roles.
- * White page; each kind of information has its own pastel family
- * (sky = in progress, peach = needs a person, rose = late or failed,
- * mint = done, violet = brand, selection and links).
- * Material 3 habits: flat tinted surfaces instead of outlined or accent-bar
- * cards; filled (primary), tonal (primary container) and text buttons with
- * state layers instead of borders; selected chips and segments fill with the
- * container colour and show a check. Text keeps WCAG 2.2 AA contrast.
+ * Janata Darbar design tokens (design v2; v1 is the git tag design-v1).
+ * White page, warm sand surfaces, pill buttons, large rounded cards, and one
+ * warm accent. Each kind of information keeps its own pastel family
+ * (sky = with the department, violet = being worked on, peach = needs a
+ * person, rose = late or failed, mint = done).
+ * Two sets of action colours:
+ *   - staff screens (default): near-black buttons and selection, so red keeps
+ *     meaning "late or failed" and nothing else;
+ *   - citizen pages (.theme-citizen: landing, status check, notices): the
+ *     warm red accent.
+ * Material 3 habits stay: flat tinted surfaces instead of outlined cards;
+ * filled, tonal and text buttons with state layers; selected chips and
+ * segments fill with the container colour and show a check. Text keeps
+ * WCAG 2.2 AA contrast.
  */
 :root {
   color-scheme: light;
+  --primary: #15161c; /* white text 17.9:1 */
+  --primary-hover: #2a2c36;
+  --primary-container: #ece3d3;
+  --primary-container-hover: #e1d5c0;
+  --on-primary-container: #2b2417;
+}
+.theme-citizen {
+  --primary: #c8321e; /* white text 5.3:1 */
+  --primary-hover: #a62816;
+  --primary-container: #fdece8;
+  --primary-container-hover: #fbdad3;
+  --on-primary-container: #7c1d0f;
 }
 
 @theme inline {
   --color-ink: #1c1f33;
   --color-ink-2: #4b5068; /* 8.0:1 on white */
   --color-ink-3: #686d86; /* 5.2:1 on white */
-  --color-paper: #f5f5fa; /* subtle fills only — the page itself is white */
+  --color-paper: #f8f5f0; /* subtle fills only — the page itself is white */
   --color-surface: #ffffff;
-  --color-rule: #ebedf4;
-  --color-rule-strong: #d3d7e5;
+  --color-rule: #ece8e1;
+  --color-rule-strong: #d8d2c7;
   --color-line: #7d829b; /* field and option borders: 3.8:1 on white (WCAG 1.4.11) */
 
-  /* violet: links, selection, brand */
+  /* brand: the warm accent (citizen pages, the mark), its gold partner, the
+     near-black of dark bands and staff buttons, and sand surfaces */
+  --color-accent: #c8321e; /* white text 5.3:1 */
+  --color-accent-deep: #a62816;
+  --color-accent-soft: #fdece8;
+  --color-gold: #f2a31b;
+  --color-night: #15161c;
+  --color-sand: #f7f2eb;
+
+  /* violet: being worked on (a status family, no longer the brand) */
   --color-indigo-50: #f4f1ff;
   --color-indigo-100: #e9e3ff;
   --color-indigo-200: #d6ccfd;
@@ -62,29 +89,28 @@
 
   --color-focus: #ffd43b;
 
-  /* Material 3 colour roles */
-  --color-primary: #4a2bc2; /* UX4G Primary 600 — filled buttons, active controls; white text 8.5:1 */
-  --color-primary-hover: #3d22a6;
+  /* Material 3 colour roles. The primary set comes from --primary… above, so
+     it follows .theme-citizen (utilities read the variable where they are used). */
+  --color-primary: var(--primary); /* filled buttons, active controls */
+  --color-primary-hover: var(--primary-hover);
   --color-on-primary: #ffffff;
-  --color-primary-container: #e9e3ff; /* tonal buttons, selected chips and segments */
-  --color-primary-container-hover: #ddd4ff;
-  --color-on-primary-container: #35267f; /* 9.7:1 on the container */
-  --color-surface-container-low: #f8f6fd;
-  --color-surface-container: #f3f1fa; /* cards */
-  --color-surface-container-high: #ece9f6; /* fields inside cards, switch tracks */
+  --color-primary-container: var(--primary-container); /* tonal buttons, selected chips and segments */
+  --color-primary-container-hover: var(--primary-container-hover);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-surface-container-low: #fbf8f4;
+  --color-surface-container: #f7f2eb; /* cards */
+  --color-surface-container-high: #efe8dc; /* fields inside cards, switch tracks */
 
   --font-sans: var(--font-noto), system-ui, sans-serif; /* body, forms (UX4G: Noto Sans) */
   --font-display: var(--font-poppins), var(--font-noto), system-ui, sans-serif; /* headings, tokens, figures */
 
-  /* Corner scale (Material 3 small / medium / large; buttons use the
-     Material 3 Expressive "square" shape). Status tags, counters, avatars and
-     round icon buttons stay pill/circle so states read differently from actions. */
-  --radius-control: 8px; /* inputs, chips */
-  --radius-button: 12px; /* buttons */
-  --radius-inner: 6px; /* item inside a padded control (segmented choices) */
-  --radius-panel: 16px; /* cards, notices, tiles */
-  --radius-hero: 20px; /* large feature panels */
-  --radius-dialog: 24px; /* dialogs and sheets */
+  /* Corner scale: pill buttons, softly rounded fields, large rounded cards. */
+  --radius-control: 14px; /* inputs, chips, menu items */
+  --radius-button: 9999px; /* buttons and segmented controls */
+  --radius-inner: 9999px; /* item inside a padded control (segmented choices) */
+  --radius-panel: 24px; /* cards, notices, tiles */
+  --radius-hero: 28px; /* large feature panels */
+  --radius-dialog: 28px; /* dialogs and sheets */
 
   /* Material 3 elevation (used sparingly: dialogs, hovered buttons) */
   --elevation-1: 0 1px 2px rgb(28 31 51 / 0.18), 0 1px 3px 1px rgb(28 31 51 / 0.09);
@@ -185,8 +211,8 @@ h3 {
    Checkboxes and radios keep the halo. */
 :where(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--color-primary);
-  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  border-color: var(--primary);
 }
 
 input,
@@ -264,7 +290,7 @@ textarea {
   height: 1.1em;
   margin-left: 2px;
   vertical-align: text-bottom;
-  background: var(--color-primary);
+  background: var(--primary);
   animation: live-caret 1s steps(1) infinite;
 }
 @keyframes live-caret {
@@ -277,7 +303,7 @@ textarea {
 }
 @keyframes ai-spark {
   50% {
-    box-shadow: 0 0 0 6px rgb(74 43 194 / 0.15);
+    box-shadow: 0 0 0 6px rgb(242 163 27 / 0.3);
   }
 }
 @media (prefers-reduced-motion: reduce) {

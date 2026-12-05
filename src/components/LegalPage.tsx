@@ -10,10 +10,10 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 export function LegalPage({ title, sections }: { title: MessageKey; sections: [MessageKey, MessageKey][] }) {
   const { t } = useI18n();
   return (
-    <>
+    <div className="theme-citizen flex flex-1 flex-col">
       <AppBar publicPage back="/welcome" />
-      <Screen>
-        <h1 className="text-[1.7rem] font-bold tracking-tight">{t(title)}</h1>
+      <Screen padBottom={false}>
+        <h1 className="text-[1.9rem] font-bold tracking-tight">{t(title)}</h1>
         <Notice tone="attention" className="mt-4">
           {t("legal.draft")}
         </Notice>
@@ -30,8 +30,8 @@ export function LegalPage({ title, sections }: { title: MessageKey; sections: [M
             {t("legal.back")}
           </Link>
         </p>
-        <PublicFooter />
       </Screen>
-    </>
+      <PublicFooter />
+    </div>
   );
 }

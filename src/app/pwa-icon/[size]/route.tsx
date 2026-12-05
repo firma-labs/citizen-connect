@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
-// App icons: the pastel gradient mark from the app bar with the Marathi
-// lettermark ज (Janata Darbar), in Poppins Bold — the app's own typeface.
+// App icons: the mark from the app bar — the Marathi lettermark ज (Janata
+// Darbar) in white on the warm accent, in Poppins Bold, the app's own typeface.
 //
 // - "180"      apple-touch-icon, used when the app is added to the iPhone home
 //              screen (Safari or Chrome). Full square, no transparency: iOS
@@ -15,13 +15,8 @@ export function generateStaticParams() {
   return [{ size: "32" }, { size: "180" }, { size: "192" }, { size: "512" }, { size: "maskable" }];
 }
 
-const PASTEL = [
-  "radial-gradient(circle at 18% 16%, #ffd7c2 0%, rgba(255,215,194,0) 55%)",
-  "radial-gradient(circle at 86% 20%, #d6ccfd 0%, rgba(214,204,253,0) 58%)",
-  "radial-gradient(circle at 16% 88%, #b4d6fb 0%, rgba(180,214,251,0) 58%)",
-  "radial-gradient(circle at 88% 86%, #a9e2c6 0%, rgba(169,226,198,0) 55%)",
-  "radial-gradient(circle at 50% 50%, #f6c1e0 0%, rgba(246,193,224,0) 70%)",
-].join(", ");
+// The accent, a little lighter towards the top-left so the flat square has some life.
+const ACCENT = "radial-gradient(circle at 24% 18%, #e0513a 0%, rgba(224,81,58,0) 62%)";
 
 let font: Promise<Buffer> | null = null;
 const poppinsBold = () =>
@@ -45,8 +40,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/pwa-icon/[size]">) 
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#f4f1ff",
-          backgroundImage: PASTEL,
+          backgroundColor: "#c8321e",
+          backgroundImage: ACCENT,
           borderRadius: fullBleed ? 0 : size * 0.225,
         }}
       >
@@ -57,7 +52,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/pwa-icon/[size]">) 
             fontWeight: 700,
             fontSize: glyph,
             lineHeight: 1,
-            color: "#1c1f33",
+            color: "#ffffff",
             // Poppins' Devanagari sits low in its line box; nudge it to optical centre.
             marginTop: -glyph * 0.04,
           }}

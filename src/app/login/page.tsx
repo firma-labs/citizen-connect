@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { PublicFooter } from "@/components/PublicFooter";
+import { Rosette } from "@/components/Rosette";
 import { AppBar, Screen } from "@/components/ui/AppBar";
 import { Button } from "@/components/ui/Button";
 import { Field, inputClass } from "@/components/ui/Field";
@@ -15,11 +16,12 @@ export default function LoginPage() {
   return (
     <>
       <AppBar publicPage back="/welcome" />
-      <Screen>
+      <Screen padBottom={false}>
         <Suspense>
           <Login />
         </Suspense>
       </Screen>
+      <PublicFooter />
     </>
   );
 }
@@ -64,9 +66,11 @@ function Login() {
 
   return (
     <div className="mx-auto max-w-md">
-      <div className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6">
+      <div className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-night p-6 text-white">
+        <Rosette className="-right-20 -top-24 -z-10 h-64 w-64 text-white/20" />
+        <span aria-hidden className="mb-4 block h-1 w-10 rounded-full bg-gold" />
         <h1 className="text-[1.7rem] font-bold tracking-tight">{t("login.title")}</h1>
-        <p className="mt-1 text-ink-2">{t("login.body")}</p>
+        <p className="mt-1 text-white/80">{t("login.body")}</p>
       </div>
 
       <form onSubmit={submit} className="card mt-5 space-y-5 p-5">
@@ -108,7 +112,6 @@ function Login() {
           {t("login.citizen")}
         </Link>
       </p>
-      <PublicFooter />
     </div>
   );
 }

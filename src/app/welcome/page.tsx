@@ -3,7 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PublicFooter } from "@/components/PublicFooter";
+import { Rosette } from "@/components/Rosette";
 import { InitialsAvatar, StepArt, StoryArt, type StepArtKind } from "@/components/StoryArt";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useIsStaff } from "@/lib/client/session";
@@ -73,8 +75,8 @@ function jump(e: React.MouseEvent, id: SectionId) {
 
 export default function WelcomePage() {
   return (
-    // Text fields take their focus colour from --color-primary: the accent here.
-    <div id="top" className="relative flex-1 bg-white" style={{ "--color-primary": "#c8321e" } as CSSProperties}>
+    // theme-citizen: the warm accent for focus rings and any shared button used here.
+    <div id="top" className="theme-citizen relative flex-1 bg-white">
       <TopBar />
       <main id="main" tabIndex={-1} className="outline-none">
         <Hero />
@@ -87,7 +89,7 @@ export default function WelcomePage() {
           <About />
           <Stories />
           <Actions />
-          <Footer />
+          <PublicFooter navSpace />
         </div>
       </main>
       <BottomNav />
@@ -324,32 +326,6 @@ function StatusCheck() {
 }
 
 /* ---- Shared pieces ---------------------------------------------------------- */
-
-/** A line ornament (rangoli-like rosette) that sits faintly in a corner. Decorative. */
-function Rosette({ className = "" }: { className?: string }) {
-  const petals = (n: number, r: number, len: number, w: number) =>
-    Array.from({ length: n }, (_, i) => (
-      <path
-        key={`${r}-${i}`}
-        transform={`rotate(${(360 / n) * i})`}
-        d={`M0 ${-r}c${w} ${-len * 0.45} ${w} ${-len * 0.8} 0 ${-len}c${-w} ${len * 0.2} ${-w} ${len * 0.55} 0 ${len}z`}
-      />
-    ));
-  return (
-    <svg aria-hidden viewBox="-100 -100 200 200" fill="none" stroke="currentColor" strokeWidth="0.7" className={`pointer-events-none absolute ${className}`}>
-      <circle r="6" />
-      <circle r="13" strokeDasharray="1.5 2.5" />
-      {petals(8, 13, 24, 8)}
-      <circle r="42" />
-      <circle r="46" strokeDasharray="1.5 3" />
-      {petals(16, 46, 20, 6)}
-      <circle r="70" />
-      {petals(28, 70, 16, 4.5)}
-      <circle r="90" strokeDasharray="1.5 3" />
-      <circle r="95" />
-    </svg>
-  );
-}
 
 /** Position marks for a set of photos or cards: the current one is a longer, coloured dash. Buttons when `goTo` is given. */
 function Dashes({
@@ -753,8 +729,15 @@ function Photos() {
   const [current, setCurrent] = useState(0);
   const downX = useRef<number | null>(null);
   const step = (d: number) => setCurrent((c) => (c + d + total) % total);
+  // Previous / next sit together in a dark block docked in the photo's bottom
+  // corner: out of the picture's way, and both under the thumb on a phone.
   const arrow =
-    "absolute top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink shadow-[var(--elevation-1)] transition-colors hover:bg-white active:bg-white lg:h-12 lg:w-12";
+    "grid h-12 w-12 place-items-center transition-colors hover:bg-white/12 active:bg-white/20 focus-visible:-outline-offset-[5px]! focus-visible:outline-focus! focus-visible:shadow-none! lg:h-[4.5rem] lg:w-[4.5rem]";
+  const chevron = (d: string) => (
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7 lg:h-10 lg:w-10">
+      <path d={d} />
+    </svg>
+  );
 
   return (
     <section id="photos" aria-labelledby="photos-h" aria-roledescription="carousel" className={`${WRAP} scroll-mt-4 pt-10 lg:pt-20`}>
@@ -794,7 +777,7 @@ function Photos() {
             />
           ))}
           {/* Caption on the photo, over a dark fade so it reads on any picture. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-4 pb-3.5 pt-14 lg:px-7 lg:pb-6 lg:pt-24">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent pb-3.5 pl-4 pr-[6.75rem] pt-14 lg:pb-6 lg:pl-7 lg:pr-[10.5rem] lg:pt-24">
             <p aria-live="polite" className="font-display text-[1.02rem] font-semibold leading-snug text-white lg:text-[1.5rem]">
               {t(DARBAR_PHOTOS[current].alt)}
             </p>
@@ -802,12 +785,14 @@ function Photos() {
           <p aria-hidden className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.82rem] font-semibold tabular-nums text-white lg:right-4 lg:top-4">
             {num(current + 1)} / {num(total)}
           </p>
-          <button type="button" onClick={() => step(-1)} aria-label={t("welcome.photos.prev")} className={`${arrow} left-2.5 lg:left-4`}>
-            <Icon name="back" size={22} />
-          </button>
-          <button type="button" onClick={() => step(1)} aria-label={t("welcome.photos.next")} className={`${arrow} right-2.5 lg:right-4`}>
-            <Icon name="next" size={22} />
-          </button>
+          <div className="absolute bottom-0 right-0 flex overflow-hidden rounded-tl-[18px] bg-night/90 text-white backdrop-blur-sm lg:rounded-tl-[22px]">
+            <button type="button" onClick={() => step(-1)} aria-label={t("welcome.photos.prev")} className={arrow}>
+              {chevron("M15 4.5 7.5 12l7.5 7.5")}
+            </button>
+            <button type="button" onClick={() => step(1)} aria-label={t("welcome.photos.next")} className={`${arrow} border-l border-white/15`}>
+              {chevron("M9 4.5 16.5 12 9 19.5")}
+            </button>
+          </div>
         </div>
       </div>
       <ul className="mt-3.5 grid grid-cols-5 gap-2 lg:mx-auto lg:mt-5 lg:max-w-2xl lg:gap-3.5">
@@ -1002,49 +987,6 @@ function Actions() {
         </Link>
       </section>
     </div>
-  );
-}
-
-/* ---- Footer ----------------------------------------------------------------- */
-
-/**
- * Who runs the service and the required notices (the same content as the shared
- * PublicFooter), on a dark band that closes the page like the figures band.
- */
-function Footer() {
-  const { t } = useI18n();
-  const links: { href: string; key: MessageKey }[] = [
-    { href: "/privacy", key: "footer.privacy" },
-    { href: "/terms", key: "footer.terms" },
-    { href: "/accessibility", key: "footer.accessibility" },
-  ];
-  return (
-    <footer className="relative isolate mt-12 overflow-hidden bg-[#15161c] text-white lg:mt-20">
-      <div aria-hidden className="h-1 bg-[linear-gradient(90deg,#c8321e,#f2a31b,#c8321e)]" />
-      <Rosette className="-bottom-28 -right-24 -z-10 h-80 w-80 text-white/15" />
-      <div className={`${WRAP} pb-28 pt-9 lg:flex lg:items-end lg:justify-between lg:gap-10 lg:pb-12 lg:pt-12`}>
-        <div>
-          <div className="flex items-center gap-3">
-            <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#c8321e] font-display text-[1.15rem] font-bold ring-2 ring-white/85">
-              ज
-            </span>
-            <div className="min-w-0">
-              <p className="font-display text-[1.2rem] font-bold leading-tight">{t("app.name")}</p>
-              <p className="text-[0.9rem] leading-snug text-white/80">{t("footer.office")}</p>
-            </div>
-          </div>
-          <p className="mt-4 max-w-md text-[0.9rem] text-white/75">{t("footer.contact")}</p>
-        </div>
-        <nav aria-label={t("footer.nav")} className="mt-6 flex flex-col items-start gap-y-1 border-t border-white/15 pt-4 text-[0.95rem] lg:mt-0 lg:flex-row lg:gap-x-7 lg:border-0 lg:pt-0">
-          {links.map((l) => (
-            <Link key={l.href} href={l.href} className="inline-flex min-h-10 items-center gap-1 font-medium text-white/90 underline-offset-4 hover:text-white hover:underline">
-              {t(l.key)}
-              <Icon name="next" size={16} className="text-[#f2a31b] lg:hidden" />
-            </Link>
-          ))}
-        </nav>
-      </div>
-    </footer>
   );
 }
 

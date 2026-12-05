@@ -5,9 +5,11 @@ import { Icon, type IconName } from "./Icon";
 type Variant = "primary" | "secondary" | "quiet" | "danger";
 type Size = "md" | "lg";
 
-// Material 3 buttons: filled (the one main action), tonal (secondary actions),
-// text (low-emphasis). No borders; hover and press show a state layer, and
-// filled/tonal lift to elevation 1 on hover. Danger is the tonal error style.
+// Pill buttons in the display face. Material 3 roles: filled (the one main
+// action), tonal (secondary actions), text (low-emphasis). No borders; hover
+// and press show a state layer, and filled/tonal lift to elevation 1 on hover.
+// Danger is the tonal error style. The filled colour is near-black on staff
+// screens and the warm accent inside .theme-citizen (see globals.css).
 const VARIANTS: Record<Variant, string> = {
   primary:
     "bg-primary text-on-primary hover:bg-primary-hover hover:shadow-[var(--elevation-1)] active:shadow-none disabled:bg-ink/10 disabled:text-ink/40 disabled:shadow-none",
@@ -22,7 +24,7 @@ const SIZES: Record<Size, string> = {
 };
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", block = false) {
-  return `inline-flex items-center justify-center gap-2 rounded-[var(--radius-button)] font-semibold leading-tight transition-[background-color,box-shadow] duration-150 disabled:cursor-not-allowed ${VARIANTS[variant]} ${SIZES[size]} ${block ? "w-full" : ""}`;
+  return `inline-flex items-center justify-center gap-2 rounded-[var(--radius-button)] py-1.5 font-display font-semibold leading-tight transition-[background-color,box-shadow] duration-150 disabled:cursor-not-allowed ${VARIANTS[variant]} ${SIZES[size]} ${block ? "w-full" : ""}`;
 }
 
 export function Button({

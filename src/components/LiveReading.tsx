@@ -54,7 +54,7 @@ export function LiveReading({ app }: { app: Application }) {
 
   return (
     <section className="overflow-hidden rounded-[var(--radius-panel)] bg-surface-container" aria-labelledby="live-title">
-      <div className="flex items-center gap-3 bg-gradient-to-r from-indigo-50 via-sky-50 to-mint-50 px-5 py-4">
+      <div className="flex items-center gap-3 bg-surface-container-high px-5 py-4">
         <span className="ai-spark grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-on-primary" aria-hidden>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" />

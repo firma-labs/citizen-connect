@@ -77,7 +77,7 @@ export default function Home() {
           <Row href="/queue" icon="list" label="home.queue" count={office.toCheck} chip="bg-sky-50 text-sky-700" />
           <Row href="/applications" icon="folder" label="home.applications" chip="bg-mint-50 text-mint-700" />
           <Row href="/dashboard" icon="chart" label="home.dashboard" chip="bg-marigold-50 text-marigold-700" />
-          <Row href="/track" icon="search" label="home.track" chip="bg-indigo-50 text-indigo-800" />
+          <Row href="/track" icon="search" label="home.track" chip="bg-accent-soft text-accent-deep" />
         </ul>
       </Screen>
       <BottomNav />
