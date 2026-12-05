@@ -81,6 +81,7 @@ export default function MockLandingPage() {
           <HowItWorks />
           <Figures />
           <Photos />
+          <About />
           <Stories />
           <Actions />
           <Footer />
@@ -117,7 +118,7 @@ function TopBar() {
         >
           ज
         </span>
-        <p className="line-clamp-2 min-w-0 flex-1 font-display text-[0.82rem] font-semibold leading-tight [text-shadow:0_1px_8px_rgb(0_0_0/0.5)] lg:max-w-[10.5rem] lg:text-[0.92rem] xl:flex-none">
+        <p className="line-clamp-3 min-w-0 flex-1 font-display text-[0.8rem] font-semibold leading-tight [text-shadow:0_1px_8px_rgb(0_0_0/0.5)] lg:max-w-[11.5rem] lg:text-[0.9rem] xl:flex-none">
           {t("app.office")}
         </p>
         <nav aria-label={t("footer.nav")} className="mx-auto hidden items-center gap-4 xl:flex">
@@ -823,6 +824,58 @@ function Photos() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/* ---- About the Janata Darbar ------------------------------------------------- */
+
+/**
+ * The organiser's own message about the Janata Darbar (as on the present
+ * site), with the closing statement set apart on a dark card. Phones show the
+ * opening and keep the rest behind "Read more".
+ */
+function About() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <section id="about" aria-labelledby="about-h" className={`${WRAP} scroll-mt-4 pt-10 lg:pt-20`}>
+      <div className="lg:grid lg:grid-cols-[1.3fr_1fr] lg:items-start lg:gap-14">
+        <div>
+          <SectionHead id="about-h" title={t("welcome.about.title")} />
+          <p className="mt-4 font-display text-[1.12rem] font-semibold leading-snug text-[#a62816] lg:mt-5 lg:text-[1.3rem]">{t("welcome.about.lead")}</p>
+          <div className="mt-3.5 space-y-3.5 text-ink-2 lg:mt-5 lg:text-[1.03rem]">
+            <p>{t("welcome.about.p1")}</p>
+            <div id="about-more" className={`space-y-3.5 lg:block ${open ? "" : "hidden"}`}>
+              <p>{t("welcome.about.p2")}</p>
+              <p>{t("welcome.about.p3")}</p>
+              <p>{t("welcome.about.p4")}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="about-more"
+            onClick={() => setOpen((o) => !o)}
+            className="mt-2 inline-flex min-h-11 items-center gap-1 font-semibold text-[#a62816] underline-offset-4 hover:underline lg:hidden"
+          >
+            {t(open ? "welcome.about.less" : "welcome.about.more")}
+            <Icon name="next" size={18} className={`transition-transform ${open ? "-rotate-90" : "rotate-90"}`} />
+          </button>
+        </div>
+
+        <figure className="relative isolate mt-5 overflow-hidden rounded-[28px] bg-[#15161c] p-6 text-white lg:mt-3 lg:rounded-[32px] lg:p-9">
+          <Rosette className="-bottom-28 -right-24 -z-10 h-80 w-80 text-white/[0.13]" />
+          <span aria-hidden className="block font-display text-[3.4rem] font-bold leading-[0.6] text-[#f2a31b]">
+            “
+          </span>
+          <blockquote className="mt-1 font-display text-[1.08rem] font-medium leading-relaxed lg:text-[1.2rem]">{t("welcome.about.quote")}</blockquote>
+          <figcaption className="mt-5 flex items-center gap-3">
+            <span aria-hidden className="h-0.5 w-8 rounded-full bg-[#f2a31b]" />
+            <span className="font-display font-semibold">{t("welcome.about.by")}</span>
+          </figcaption>
+        </figure>
+      </div>
     </section>
   );
 }
