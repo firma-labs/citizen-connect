@@ -6,7 +6,6 @@ import { SESSION_COOKIE, authMode, readSession } from "@/lib/server/auth";
 // mobile number), sign-in, and the legal pages.
 const PUBLIC = [
   /^\/welcome$/,
-  /^\/mock\/landing$/, // design mock of the landing page (same public content)
   /^\/api\/public\//,
   /^\/login$/,
   /^\/api\/auth\//,

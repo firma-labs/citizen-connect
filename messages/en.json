@@ -681,6 +681,11 @@
   "welcome": {
     "tagline": "Your application, heard and followed through",
     "lead": "Bring your letter to the Janata Darbar. Staff photograph it, you get a token number on the spot, and you can follow it until the department resolves it.",
+    "nav": {
+      "steps": "Steps",
+      "photos": "Photos",
+      "staff": "Staff"
+    },
     "status": {
       "title": "Already handed in an application?",
       "hint": "Enter the token number from your WhatsApp message or slip.",
@@ -799,13 +804,6 @@
       "place": "Jawhar, Palghar",
       "issue": "Wildlife",
       "quote": "A leopard was seen near our hamlet several nights in a row. After the Darbar, the forest department sent a team and set up a cage within days."
-    }
-  },
-  "mock": {
-    "nav": {
-      "steps": "Steps",
-      "photos": "Photos",
-      "staff": "Staff"
     }
   }
 }
