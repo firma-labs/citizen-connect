@@ -40,17 +40,19 @@ function Welcome() {
   return (
     <div className="pb-10">
       <section className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 sm:p-10 lg:grid lg:grid-cols-[1fr_minmax(0,26rem)] lg:items-center lg:gap-10">
-        {/* A citizen handing in her letter: on phones above the text, on wide screens beside it. */}
-        <div className="relative -mx-6 -mt-6 mb-6 aspect-[16/9] overflow-hidden sm:-mx-10 sm:-mt-10 sm:mb-8 lg:order-last lg:m-0 lg:aspect-[4/3] lg:rounded-[var(--radius-panel)] lg:border-[6px] lg:border-white lg:shadow-[0_0_0_1px_rgb(28_31_51/0.06),0_2px_4px_rgb(28_31_51/0.08),0_14px_28px_-12px_rgb(28_31_51/0.3)]">
-          <Image
-            src={DARBAR_HERO.src}
-            alt={t(DARBAR_HERO.alt)}
-            fill
-            sizes="(min-width: 1024px) 26rem, 100vw"
-            loading="eager"
-            fetchPriority="high"
-            className="object-cover"
-          />
+        {/* A citizen handing in her letter, framed like the gallery photos: on phones above the text, on wide screens beside it. */}
+        <div className="photo-frame mb-6 sm:mb-8 lg:order-last lg:mb-0">
+          <div className="photo-frame-inner relative aspect-[16/9] overflow-hidden bg-surface-container lg:aspect-[4/3]">
+            <Image
+              src={DARBAR_HERO.src}
+              alt={t(DARBAR_HERO.alt)}
+              fill
+              sizes="(min-width: 1024px) 26rem, 100vw"
+              loading="eager"
+              fetchPriority="high"
+              className="object-cover"
+            />
+          </div>
         </div>
         <div>
           <h1 className="font-display text-[2.1rem] font-bold leading-tight tracking-tight sm:text-[2.6rem]">{t("app.name")}</h1>
