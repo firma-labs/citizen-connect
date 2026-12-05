@@ -505,9 +505,9 @@ function DarbarPhotos() {
         {t("welcome.photos.title")}
       </h2>
       <p className="mt-1 text-[0.92rem] text-ink-3">{t("welcome.photos.note")}</p>
-      {/* Phones: a pile of photos to swipe away. Wider screens: all of them in a grid. */}
+      {/* Phones: one featured photo with thumbnails. Wider screens: all of them in a grid. */}
       <div className="mt-4 sm:hidden">
-        <PhotoStack />
+        <PhotoGallery />
       </div>
       <ul className="mt-4 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">
         {DARBAR_PHOTOS.map((p, i) => (
@@ -531,138 +531,90 @@ function DarbarPhotos() {
   );
 }
 
-/** How far (share of the card's width) a drag must go to throw the photo away; a quick flick also counts. */
-const THROW_AT = 0.28;
-const FLICK_PX_PER_MS = 0.5;
-const THROW_MS = 260;
+/** A sideways swipe on the featured photo this long (px) moves to the next or previous photo. */
+const SWIPE_PX = 40;
 
 /**
- * The Darbar photos as a pile on phones. Drag or flick the top photo off
- * either side and it goes to the back of the pile, showing the next; a short
- * drag springs back. Up-and-down swipes still scroll the page (touch-action:
- * pan-y). The dots show which photo is on top and bring any one to the top;
- * arrow keys work on the focused photo. With reduced motion it just changes.
+ * The Darbar photos on phones, as a news-style gallery: one large featured
+ * photo with its caption on it, and a strip of thumbnails underneath to pick
+ * from. The featured photo also moves with a sideways swipe, its arrow
+ * buttons, or the arrow keys; photos cross-fade. Up-and-down swipes still
+ * scroll the page (touch-action: pan-y).
  */
-function PhotoStack() {
+function PhotoGallery() {
   const { t, num } = useI18n();
   const total = DARBAR_PHOTOS.length;
-  // order[0] is the photo on top.
-  const [order, setOrder] = useState(() => DARBAR_PHOTOS.map((_, i) => i));
-  const [dx, setDx] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const [leaving, setLeaving] = useState<-1 | 1 | null>(null);
-  // The top photo's width, measured when a drag starts (how far counts as "away").
-  const [width, setWidth] = useState(300);
-  const start = useRef<{ x: number; t: number } | null>(null);
-
-  const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const next = () => setOrder((o) => [...o.slice(1), o[0]]);
-
-  function throwAway(dir: -1 | 1) {
-    if (leaving) return;
-    if (reduced()) {
-      next();
-      setDx(0);
-      return;
-    }
-    setLeaving(dir);
-    setTimeout(() => {
-      next();
-      setLeaving(null);
-      setDx(0);
-    }, THROW_MS);
-  }
-
-  function bringToTop(i: number) {
-    setOrder((o) => {
-      const k = o.indexOf(i);
-      return [...o.slice(k), ...o.slice(0, k)];
-    });
-  }
-
-  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (leaving || (e.pointerType === "mouse" && e.button !== 0)) return;
-    start.current = { x: e.clientX, t: performance.now() };
-    setWidth(e.currentTarget.offsetWidth || 300);
-    setDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
-  }
-  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!start.current) return;
-    setDx(e.clientX - start.current.x);
-  }
-  function onPointerEnd(e: React.PointerEvent<HTMLDivElement>) {
-    const s = start.current;
-    start.current = null;
-    setDragging(false);
-    if (!s || e.type === "pointercancel") return setDx(0);
-    const moved = e.clientX - s.x;
-    const speed = Math.abs(moved) / Math.max(1, performance.now() - s.t);
-    if (Math.abs(moved) > width * THROW_AT || (Math.abs(moved) > 24 && speed > FLICK_PX_PER_MS)) throwAway(moved < 0 ? -1 : 1);
-    else setDx(0);
-  }
-
-  // How far the top photo is on its way out (0..1): the next one grows into place.
-  const progress = leaving ? 1 : Math.min(1, Math.abs(dx) / (width * 0.5));
-  const top = order[0];
+  const [current, setCurrent] = useState(0);
+  const downX = useRef<number | null>(null);
+  const step = (d: number) => setCurrent((c) => (c + d + total) % total);
+  const arrow = "absolute top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink shadow-[var(--elevation-1)] transition-colors hover:bg-white active:bg-white";
 
   return (
     <div aria-roledescription="carousel">
-      <div className="relative mx-2 aspect-[4/3] pb-0">
-        {order
-          .slice(0, 3)
-          .map((photo, depth) => ({ photo, depth }))
-          .reverse()
-          .map(({ photo, depth }) => {
-            const p = DARBAR_PHOTOS[photo];
-            const isTop = depth === 0;
-            // The pile underneath: smaller, lower, turned a little either way; one step up as the top photo leaves.
-            const d = isTop ? 0 : Math.max(0, depth - progress);
-            const transform = isTop
-              ? leaving
-                ? `translateX(${leaving * 130}%) rotate(${leaving * 16}deg)`
-                : `translateX(${dx}px) rotate(${dx / 22}deg)`
-              : `translateY(${d * 18}px) scale(${1 - d * 0.06}) rotate(${(depth % 2 ? -4 : 4) * d}deg)`;
-            return (
-              <div
-                key={p.src}
-                role={isTop ? "group" : undefined}
-                aria-roledescription={isTop ? "slide" : undefined}
-                aria-label={isTop ? t("welcome.photos.slide", { n: num(photo + 1), total: num(total) }) : undefined}
-                aria-hidden={isTop ? undefined : true}
-                tabIndex={isTop ? 0 : -1}
-                onPointerDown={isTop ? onPointerDown : undefined}
-                onPointerMove={isTop ? onPointerMove : undefined}
-                onPointerUp={isTop ? onPointerEnd : undefined}
-                onPointerCancel={isTop ? onPointerEnd : undefined}
-                onKeyDown={
-                  isTop
-                    ? (e) => {
-                        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                          e.preventDefault();
-                          throwAway(e.key === "ArrowLeft" ? -1 : 1);
-                        }
-                      }
-                    : undefined
-                }
-                style={{
-                  transform,
-                  transition: dragging && isTop ? "none" : `transform ${THROW_MS}ms ease-out, opacity ${THROW_MS}ms ease-out`,
-                  opacity: isTop && leaving ? 0 : 1,
-                  touchAction: "pan-y",
-                }}
-                className={`absolute inset-0 select-none overflow-hidden rounded-[var(--radius-panel)] bg-surface-container shadow-[var(--elevation-2)] outline-offset-4 motion-reduce:!transition-none ${isTop ? "cursor-grab active:cursor-grabbing" : ""}`}
-              >
-                <Image src={p.src} alt={isTop ? t(p.alt) : ""} fill sizes="90vw" draggable={false} className="pointer-events-none object-cover" />
-              </div>
-            );
-          })}
+      <div
+        role="group"
+        aria-roledescription="slide"
+        aria-label={t("welcome.photos.slide", { n: num(current + 1), total: num(total) })}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            e.preventDefault();
+            step(e.key === "ArrowLeft" ? -1 : 1);
+          }
+        }}
+        onPointerDown={(e) => (downX.current = e.clientX)}
+        onPointerUp={(e) => {
+          const from = downX.current;
+          downX.current = null;
+          if (from !== null && Math.abs(e.clientX - from) > SWIPE_PX) step(e.clientX < from ? 1 : -1);
+        }}
+        onPointerCancel={() => (downX.current = null)}
+        style={{ touchAction: "pan-y" }}
+        className="relative aspect-[4/3] select-none overflow-hidden rounded-[var(--radius-panel)] bg-ink shadow-[var(--elevation-2)] outline-offset-4"
+      >
+        {DARBAR_PHOTOS.map((p, i) => (
+          <Image
+            key={p.src}
+            src={p.src}
+            alt={i === current ? t(p.alt) : ""}
+            aria-hidden={i === current ? undefined : true}
+            fill
+            sizes="100vw"
+            draggable={false}
+            className={`pointer-events-none object-cover transition-opacity duration-500 motion-reduce:transition-none ${i === current ? "opacity-100" : "opacity-0"}`}
+          />
+        ))}
+        {/* Caption on the photo, over a dark fade so it reads on any picture. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-4 pb-3.5 pt-14">
+          <p aria-live="polite" className="text-[1rem] font-semibold leading-snug text-white">
+            {t(DARBAR_PHOTOS[current].alt)}
+          </p>
+        </div>
+        <p aria-hidden className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.82rem] font-semibold tabular-nums text-white">
+          {num(current + 1)} / {num(total)}
+        </p>
+        <button type="button" onClick={() => step(-1)} aria-label={t("welcome.photos.prev")} className={`${arrow} left-2.5`}>
+          <Icon name="back" size={22} />
+        </button>
+        <button type="button" onClick={() => step(1)} aria-label={t("welcome.photos.next")} className={`${arrow} right-2.5`}>
+          <Icon name="next" size={22} />
+        </button>
       </div>
-      <p aria-live="polite" className="mt-10 min-h-[2.6em] px-2 text-center text-[0.95rem] leading-snug text-ink-2">
-        {t(DARBAR_PHOTOS[top].alt)}
-      </p>
-      <CarouselDots count={total} current={top} goTo={bringToTop} label={(n) => t("welcome.photos.goTo", { n: num(n), total: num(total) })} />
-      <p className="mt-1 text-center text-[0.82rem] text-ink-3">{t("welcome.photos.swipe")}</p>
+      <ul className="mt-2.5 grid grid-cols-5 gap-2">
+        {DARBAR_PHOTOS.map((p, i) => (
+          <li key={p.src}>
+            <button
+              type="button"
+              onClick={() => setCurrent(i)}
+              aria-label={t("welcome.photos.goTo", { n: num(i + 1), total: num(total) })}
+              aria-current={i === current ? "true" : undefined}
+              className={`relative block aspect-square w-full overflow-hidden rounded-[10px] bg-surface-container transition-opacity ${i === current ? "outline-2 outline-offset-2 outline-primary" : "opacity-60 hover:opacity-100"}`}
+            >
+              <Image src={p.src} alt="" fill sizes="20vw" className="object-cover" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
