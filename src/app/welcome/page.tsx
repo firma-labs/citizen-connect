@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -38,17 +39,36 @@ function Welcome() {
   const staff = useIsStaff();
   return (
     <div className="pb-10">
-      <section className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 sm:p-10">
-        <h1 className="font-display text-[2.1rem] font-bold leading-tight tracking-tight sm:text-[2.6rem]">{t("app.name")}</h1>
-        <p className="mt-2 text-[1.2rem] font-semibold text-indigo-800">{t("welcome.tagline")}</p>
-        <p className="mt-3 max-w-2xl text-ink-2">{t("welcome.lead")}</p>
-        <div className="mt-6 max-w-xl">
-          <StatusCheck />
+      <section className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 sm:p-10 lg:grid lg:grid-cols-[1fr_minmax(0,26rem)] lg:items-center lg:gap-10">
+        {/* A citizen handing in her letter. Phones: across the top of the card, flush with the text below, inset a
+            little so the card's own gradient shows as a thin border on the other three sides. Wide screens: beside
+            the text, in the full frame like the gallery photos. */}
+        <div className="-mx-6 -mt-6 mb-6 px-2 pt-2 sm:-mx-10 sm:-mt-10 sm:mb-8 lg:photo-frame lg:order-last lg:m-0">
+          <div className="relative aspect-[16/9] overflow-hidden rounded-t-[calc(var(--radius-hero)-8px)] bg-surface-container lg:photo-frame-inner lg:aspect-[4/3]">
+            <Image
+              src={DARBAR_HERO.src}
+              alt={t(DARBAR_HERO.alt)}
+              fill
+              sizes="(min-width: 1024px) 26rem, 100vw"
+              loading="eager"
+              fetchPriority="high"
+              className="object-cover"
+            />
+          </div>
+        </div>
+        <div>
+          <h1 className="font-display text-[2.1rem] font-bold leading-tight tracking-tight sm:text-[2.6rem]">{t("app.name")}</h1>
+          <p className="mt-2 text-[1.2rem] font-semibold text-indigo-800">{t("welcome.tagline")}</p>
+          <p className="mt-3 max-w-2xl text-ink-2">{t("welcome.lead")}</p>
+          <div className="mt-6 max-w-xl">
+            <StatusCheck />
+          </div>
         </div>
       </section>
 
       <HowItWorks />
       <Figures />
+      <DarbarPhotos />
       <Stories />
 
       <section aria-labelledby="staff" className="mt-10 rounded-[var(--radius-panel)] bg-surface-container p-6 sm:flex sm:items-center sm:justify-between sm:gap-6">
@@ -357,13 +377,14 @@ function MonthlyTrend({ monthly }: { monthly: ResolutionFigures["monthly"] }) {
  * peeking in, no scrollbar) with dots that show where you are and jump to a
  * story. Wider screens: a two-column grid.
  */
-function Stories() {
-  const { t, num } = useI18n();
+/**
+ * A row of cards that swipes sideways on phones: which card is centred (from
+ * the scroll position, so swipes and dot taps agree) and a way to centre one.
+ */
+function useCarousel() {
   const track = useRef<HTMLUListElement>(null);
   const [current, setCurrent] = useState(0);
-  const total = SAMPLE_STORIES.length;
 
-  // Which card is centred, from the scroll position (works for swipes and dot taps alike).
   function onScroll() {
     const el = track.current;
     if (!el) return;
@@ -382,6 +403,34 @@ function Stories() {
     if (!el || !card) return;
     el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2, behavior: "smooth" });
   }
+
+  return { track, current, onScroll, goTo };
+}
+
+/** The carousel's dots: phones only (wider screens show every card in a grid). */
+function CarouselDots({ count, current, goTo, label }: { count: number; current: number; goTo: (i: number) => void; label: (n: number) => string }) {
+  return (
+    <div className="mt-3 flex justify-center gap-1 sm:hidden">
+      {Array.from({ length: count }, (_, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => goTo(i)}
+          aria-label={label(i + 1)}
+          aria-current={i === current ? "true" : undefined}
+          className="grid h-8 w-8 place-items-center rounded-full"
+        >
+          <span className={`block h-2 rounded-full transition-all duration-200 ${i === current ? "w-6 bg-primary" : "w-2 bg-ink/25"}`} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Stories() {
+  const { t, num } = useI18n();
+  const { track, current, onScroll, goTo } = useCarousel();
+  const total = SAMPLE_STORIES.length;
 
   return (
     <section aria-labelledby="stories" aria-roledescription="carousel" className="mt-10">
@@ -428,27 +477,153 @@ function Stories() {
           </li>
         ))}
       </ul>
-      {/* Dots: phones only (the grid shows every story on wider screens). */}
-      <div className="mt-3 flex justify-center gap-1 sm:hidden">
-        {SAMPLE_STORIES.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => goTo(i)}
-            aria-label={t("welcome.stories.goTo", { n: num(i + 1), total: num(total) })}
-            aria-current={i === current ? "true" : undefined}
-            className="grid h-8 w-8 place-items-center rounded-full"
-          >
-            <span className={`block h-2 rounded-full transition-all duration-200 ${i === current ? "w-6 bg-primary" : "w-2 bg-ink/25"}`} />
-          </button>
-        ))}
-      </div>
+      <CarouselDots count={total} current={current} goTo={goTo} label={(n) => t("welcome.stories.goTo", { n: num(n), total: num(total) })} />
       <p className="mt-3 text-[0.92rem]">
         <Link href="/track" className="font-semibold text-primary underline-offset-4 hover:underline">
           {t("welcome.stories.cta")}
         </Link>
       </p>
     </section>
+  );
+}
+
+/** Photos from Janata Darbar sessions (the office's own site, ganeshnaikjanatadarbar.com), in public/darbar. */
+const DARBAR_HERO = { src: "/darbar/letter.jpg", alt: "welcome.photos.alt.letter" } as const;
+const DARBAR_PHOTOS: { src: string; alt: MessageKey }[] = [
+  { src: "/darbar/hall.jpg", alt: "welcome.photos.alt.hall" },
+  { src: "/darbar/panel.jpg", alt: "welcome.photos.alt.panel" },
+  { src: "/darbar/elder.jpg", alt: "welcome.photos.alt.elder" },
+  { src: "/darbar/applicant.jpg", alt: "welcome.photos.alt.applicant" },
+  { src: "/darbar/audience.jpg", alt: "welcome.photos.alt.audience" },
+];
+
+/**
+ * "At the Janata Darbar": real photos from the sessions. Phones swipe through
+ * them (like the stories); wider screens show one large photo and four small.
+ */
+function DarbarPhotos() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="darbar-photos" className="mt-10">
+      <h2 id="darbar-photos" className="text-[1.35rem] font-bold">
+        {t("welcome.photos.title")}
+      </h2>
+      <p className="mt-1 text-[0.92rem] text-ink-3">{t("welcome.photos.note")}</p>
+      {/* Phones: one featured photo with thumbnails. Wider screens: all of them in a grid. */}
+      <div className="mt-4 sm:hidden">
+        <PhotoGallery />
+      </div>
+      <ul className="mt-4 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">
+        {DARBAR_PHOTOS.map((p, i) => (
+          <li key={p.src} className={i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}>
+            <figure className="photo-frame group flex h-full flex-col">
+              <div className={`photo-frame-inner relative aspect-[4/3] overflow-hidden bg-surface-container ${i === 0 ? "lg:aspect-auto lg:flex-1" : ""}`}>
+                <Image
+                  src={p.src}
+                  alt={t(p.alt)}
+                  fill
+                  sizes={i === 0 ? "(min-width: 1024px) 36rem, 90vw" : "(min-width: 1024px) 18rem, 45vw"}
+                  className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+                />
+              </div>
+              <figcaption className="px-1.5 pb-1 pt-2 text-[0.9rem] leading-snug text-ink-2">{t(p.alt)}</figcaption>
+            </figure>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** A sideways swipe on the featured photo this long (px) moves to the next or previous photo. */
+const SWIPE_PX = 40;
+
+/**
+ * The Darbar photos on phones, as a news-style gallery: one large featured
+ * photo with its caption on it, and a strip of thumbnails underneath to pick
+ * from. The featured photo also moves with a sideways swipe, its arrow
+ * buttons, or the arrow keys; photos cross-fade. Up-and-down swipes still
+ * scroll the page (touch-action: pan-y).
+ */
+function PhotoGallery() {
+  const { t, num } = useI18n();
+  const total = DARBAR_PHOTOS.length;
+  const [current, setCurrent] = useState(0);
+  const downX = useRef<number | null>(null);
+  const step = (d: number) => setCurrent((c) => (c + d + total) % total);
+  const arrow = "absolute top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink shadow-[var(--elevation-1)] transition-colors hover:bg-white active:bg-white";
+
+  return (
+    <div aria-roledescription="carousel">
+      <div className="photo-frame">
+        <div
+          role="group"
+          aria-roledescription="slide"
+          aria-label={t("welcome.photos.slide", { n: num(current + 1), total: num(total) })}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              step(e.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
+          onPointerDown={(e) => (downX.current = e.clientX)}
+          onPointerUp={(e) => {
+            const from = downX.current;
+            downX.current = null;
+            if (from !== null && Math.abs(e.clientX - from) > SWIPE_PX) step(e.clientX < from ? 1 : -1);
+          }}
+          onPointerCancel={() => (downX.current = null)}
+          style={{ touchAction: "pan-y" }}
+          className="photo-frame-inner relative aspect-[4/3] select-none overflow-hidden bg-ink outline-offset-8"
+        >
+          {DARBAR_PHOTOS.map((p, i) => (
+            <Image
+              key={p.src}
+              src={p.src}
+              alt={i === current ? t(p.alt) : ""}
+              aria-hidden={i === current ? undefined : true}
+              fill
+              sizes="100vw"
+              draggable={false}
+              className={`pointer-events-none object-cover transition-opacity duration-500 motion-reduce:transition-none ${i === current ? "opacity-100" : "opacity-0"}`}
+            />
+          ))}
+          {/* Caption on the photo, over a dark fade so it reads on any picture. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-4 pb-3.5 pt-14">
+            <p aria-live="polite" className="text-[1rem] font-semibold leading-snug text-white">
+              {t(DARBAR_PHOTOS[current].alt)}
+            </p>
+          </div>
+          <p aria-hidden className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.82rem] font-semibold tabular-nums text-white">
+            {num(current + 1)} / {num(total)}
+          </p>
+          <button type="button" onClick={() => step(-1)} aria-label={t("welcome.photos.prev")} className={`${arrow} left-2.5`}>
+            <Icon name="back" size={22} />
+          </button>
+          <button type="button" onClick={() => step(1)} aria-label={t("welcome.photos.next")} className={`${arrow} right-2.5`}>
+            <Icon name="next" size={22} />
+          </button>
+        </div>
+      </div>
+      <ul className="mt-3.5 grid grid-cols-5 gap-2">
+        {DARBAR_PHOTOS.map((p, i) => (
+          <li key={p.src}>
+            <button
+              type="button"
+              onClick={() => setCurrent(i)}
+              aria-label={t("welcome.photos.goTo", { n: num(i + 1), total: num(total) })}
+              aria-current={i === current ? "true" : undefined}
+              className={`block w-full rounded-[12px] bg-white p-[3px] transition-[opacity,transform,box-shadow] duration-200 motion-reduce:transition-none ${i === current ? "-translate-y-1 shadow-[var(--elevation-3)] outline-2 outline-offset-1 outline-primary" : "opacity-70 shadow-[var(--elevation-1)] hover:opacity-100"}`}
+            >
+              <span className="relative block aspect-square overflow-hidden rounded-[9px] bg-surface-container">
+                <Image src={p.src} alt="" fill sizes="20vw" className="object-cover" />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
