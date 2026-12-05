@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Janata Darbar",
-    "office": "Office of the Forest Minister, Maharashtra"
+    "office": "Shri Ganesh Naik, Forest Minister, Maharashtra"
   },
   "nav": {
     "home": "Home",
@@ -415,10 +415,10 @@
     }
   },
   "whatsapp": {
-    "tokenReceived": "Janata Darbar: Your application has been received. Token {token}. Check status: {url} - Office of the Forest Minister, Maharashtra"
+    "tokenReceived": "Janata Darbar: Your application has been received. Token {token}. Check status: {url} - Shri Ganesh Naik, Forest Minister, Maharashtra"
   },
   "seal": {
-    "ring": "Janata Darbar ✦ Forest Minister's Office ✦ Maharashtra ✦",
+    "ring": "Janata Darbar ✦ Ganesh Naik ✦ Forest Minister, Maharashtra ✦",
     "received": "RECEIVED"
   },
   "archive": {
@@ -602,7 +602,7 @@
     }
   },
   "footer": {
-    "office": "Office of the Forest Minister, Maharashtra",
+    "office": "Shri Ganesh Naik, Forest Minister, Maharashtra",
     "contact": "Contact details will be added here by the office.",
     "nav": "About this service",
     "privacy": "Privacy notice",
@@ -610,7 +610,7 @@
     "accessibility": "Accessibility statement"
   },
   "legal": {
-    "draft": "Draft for the pilot. The final text will be issued by the Office of the Forest Minister.",
+    "draft": "Draft for the pilot. The final text will be added before the public launch.",
     "back": "Check an application's status"
   },
   "privacy": {
@@ -761,6 +761,18 @@
       "goTo": "Show photo {n} of {total}",
       "prev": "Previous photo",
       "next": "Next photo"
+    },
+    "about": {
+      "title": "About the Janata Darbar",
+      "lead": "An effective medium for directly addressing citizens' difficulties and grievances is the Janata Darbar.",
+      "p1": "Since the beginning of his tenure in 1995, Shri Ganesh Naik has consistently organised Janata Darbar sessions, bringing together officials and the public for direct communication. As a result, \"Janata Darbar\" has become synonymous with Shri Ganesh Naik.",
+      "p2": "With the vision of Honourable Prime Minister Shri Narendra Modi, who prioritises the welfare of the common man, and in alignment with Honourable Chief Minister Shri Devendra Fadnavis' emphasis on transparent and efficient governance, the Janata Darbar initiative has been established as a people-centric programme that instils confidence in citizens regarding the resolution of their concerns.",
+      "p3": "While government functions take place at the ministry level, Janata Darbar serves as a platform at the district, sub-district and city levels, where officials meet citizens face-to-face, understand their problems and provide immediate solutions on the spot.",
+      "p4": "As citizens' pending work is settled through the Janata Darbar, public trust in the process of government grows, and the administration takes on the responsibility of completing work within the set time. The Janata Darbar speeds up government decision-making and is an effective bridge between the government and the people.",
+      "quote": "Shri Ganesh Naik envisions a day when all citizens' issues are resolved so efficiently that no one needs to attend Janata Darbar any more. That day would mark the true success of this initiative, bringing him immense satisfaction.",
+      "by": "Ganesh Naik",
+      "more": "Read more",
+      "less": "Show less"
     }
   },
   "story": {
