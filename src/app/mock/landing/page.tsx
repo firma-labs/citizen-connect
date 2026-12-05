@@ -450,26 +450,42 @@ function Intro() {
 
 function HowItWorks() {
   const { t, num } = useI18n();
-  const { track, current, onScroll } = useRail<HTMLOListElement>();
   return (
     <section id="how" aria-labelledby="how-h" className={`${WRAP} relative scroll-mt-4 pt-9 lg:pt-16`}>
       <Rosette className="-right-24 -top-28 hidden h-80 w-80 text-[#c8321e]/20 lg:block" />
       <SectionHead id="how-h" title={t("welcome.how.title")} />
-      <ol ref={track} onScroll={onScroll} className={`${RAIL} relative mt-5 lg:mt-7 lg:grid lg:grid-cols-5 lg:gap-4`}>
+      {/* Phones: one list down the page, so no step is hidden off screen; a line
+          joins the numbered pictures. Wide screens: the five steps side by side. */}
+      <ol className="relative mt-6 max-w-[34rem] lg:mt-7 lg:grid lg:max-w-none lg:grid-cols-5 lg:gap-4">
         {STEPS.map((s, i) => (
-          <li key={s.title} className="flex w-[70%] shrink-0 snap-center flex-col rounded-[24px] bg-[#f7f2eb] p-5 sm:w-[18rem] lg:w-auto">
-            <div className="flex items-start justify-between gap-3">
-              <span className="font-display text-[3.1rem] font-bold leading-none tracking-tight text-[#c8321e]">{num(i + 1)}</span>
-              <Ring>
-                <StepArt kind={s.art} size={62} />
-              </Ring>
+          <li
+            key={s.title}
+            className="relative grid grid-cols-[auto_1fr] gap-x-4 pb-7 last:pb-0 lg:flex lg:flex-col lg:rounded-[24px] lg:bg-[#f7f2eb] lg:p-5 lg:last:pb-5"
+          >
+            {i < STEPS.length - 1 && (
+              <span aria-hidden className="absolute bottom-1.5 left-[37px] top-[80px] w-0.5 -translate-x-1/2 rounded-full bg-[#c8321e]/25 lg:hidden" />
+            )}
+            <div className="lg:flex lg:items-start lg:justify-between lg:gap-3">
+              <span className="hidden font-display text-[3.1rem] font-bold leading-none tracking-tight text-[#c8321e] lg:block">{num(i + 1)}</span>
+              <span className="relative grid">
+                <Ring>
+                  <StepArt kind={s.art} size={62} />
+                </Ring>
+                <span
+                  aria-hidden
+                  className="absolute -left-1 -top-1 grid h-7 w-7 place-items-center rounded-full bg-[#c8321e] font-display text-[0.85rem] font-bold leading-none text-white ring-[3px] ring-white lg:hidden"
+                >
+                  {num(i + 1)}
+                </span>
+              </span>
             </div>
-            <p className="mt-5 font-display text-[1.1rem] font-semibold leading-snug">{t(s.title)}</p>
-            <p className="mt-1.5 text-[0.93rem] leading-relaxed text-ink-2">{t(s.body)}</p>
+            <div className="min-w-0 pt-1.5 lg:pt-0">
+              <p className="font-display text-[1.1rem] font-semibold leading-snug lg:mt-5">{t(s.title)}</p>
+              <p className="mt-1 text-[0.93rem] leading-relaxed text-ink-2 lg:mt-1.5">{t(s.body)}</p>
+            </div>
           </li>
         ))}
       </ol>
-      <Dashes count={STEPS.length} current={current} className="mt-4 justify-center lg:hidden" />
     </section>
   );
 }
