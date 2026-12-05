@@ -788,5 +788,12 @@
       "issue": "Wildlife",
       "quote": "A leopard was seen near our hamlet several nights in a row. After the Darbar, the forest department sent a team and set up a cage within days."
     }
+  },
+  "mock": {
+    "nav": {
+      "steps": "Steps",
+      "photos": "Photos",
+      "staff": "Staff"
+    }
   }
 }
