@@ -53,7 +53,7 @@ export default function Home() {
           <h1 className="mt-0.5">
             <VenuePicker large />
           </h1>
-          <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2.5 sm:gap-3">
+          <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2 sm:gap-3">
             <StatTile tone="sky" value={nf(now ? office.today : 0)} label={t("home.stat.today")} />
             <StatTile tone="peach" value={nf(office.notUploaded)} label={t("home.stat.toSync")} />
             <StatTile tone="violet" value={nf(office.toCheck)} label={t("home.stat.toVerify")} href="/queue" />
@@ -77,7 +77,7 @@ export default function Home() {
           <Row href="/queue" icon="list" label="home.queue" count={office.toCheck} chip="bg-sky-50 text-sky-700" />
           <Row href="/applications" icon="folder" label="home.applications" chip="bg-mint-50 text-mint-700" />
           <Row href="/dashboard" icon="chart" label="home.dashboard" chip="bg-marigold-50 text-marigold-700" />
-          <Row href="/track" icon="search" label="home.track" chip="bg-indigo-50 text-indigo-800" />
+          <Row href="/track" icon="search" label="home.track" chip="bg-accent-soft text-accent-deep" />
         </ul>
       </Screen>
       <BottomNav />

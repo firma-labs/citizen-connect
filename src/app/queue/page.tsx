@@ -52,7 +52,7 @@ export default function QueuePage() {
             )}
           </Button>
         </div>
-        <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2.5 sm:gap-3">
+        <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2 sm:gap-3">
           <StatTile tone="peach" value={num(office.toCheck)} label={t("status.read")} />
           <StatTile tone="sky" value={num(office.reading)} label={t("status.reading")} />
           <StatTile tone="mint" value={num(office.routed)} label={t("status.routed")} />
@@ -165,7 +165,7 @@ export default function QueuePage() {
 
       {showToken && (
         <div className="fixed inset-0 z-30 overflow-auto bg-ink/70 p-4 backdrop-blur-sm" onClick={() => setShowToken(null)} role="dialog" aria-modal="true">
-          <div className="mx-auto max-w-md rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-4" onClick={(e) => e.stopPropagation()}>
+          <div className="mx-auto max-w-md rounded-[var(--radius-hero)] bg-night p-4" onClick={(e) => e.stopPropagation()}>
             <TokenCard token={showToken} />
             <Button variant="secondary" block className="mt-3" icon="close" onClick={() => setShowToken(null)}>
               {t("capture.close")}
@@ -230,12 +230,12 @@ function Item({
       {(needsCheck || beingRead || isRouted(status) || onArchive || onDeleteLocal) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {beingRead && (
-            <Button variant="secondary" href={verifyHref} className="flex-1">
+            <Button variant="secondary" href={verifyHref} className="flex-[1_1_11rem]">
               {t("queue.watch")}
             </Button>
           )}
           {needsCheck && (
-            <Button href={verifyHref} className="flex-1">
+            <Button href={verifyHref} className="flex-[1_1_11rem]">
               {t("queue.check")}
             </Button>
           )}
@@ -253,7 +253,7 @@ function Item({
             </Button>
           )}
           {isRouted(status) && (
-            <Button variant="secondary" href={verifyHref} className="flex-1">
+            <Button variant="secondary" href={verifyHref} className="flex-[1_1_11rem]">
               {t("queue.view")}
             </Button>
           )}

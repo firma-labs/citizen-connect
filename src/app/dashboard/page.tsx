@@ -138,7 +138,7 @@ export default function DashboardPage() {
                         label={`${refLabel(venue(x.venue), locale)} · ${date(x.date, { day: "numeric", month: "short" })}`}
                         total={x.count}
                         max={maxSess}
-                        segments={[{ value: x.count, cls: "bg-indigo-600" }]}
+                        segments={[{ value: x.count, cls: "bg-primary" }]}
                       />
                     ))}
                   </div>

@@ -232,7 +232,7 @@ function Choice({
         {t(title)}
         {hint(title) && <span className="block text-[0.82rem] font-normal text-ink-3">{hint(title)}</span>}
       </legend>
-      {/* Material 3 segmented button: one outline, the selected segment filled with a check */}
+      {/* Segmented pill: one outline, the selected segment filled dark with a check */}
       <div className="mt-2 grid grid-cols-3 overflow-hidden rounded-[var(--radius-button)] border border-line">
         {options.map((o) => {
           const on = o.value === value;
@@ -240,7 +240,7 @@ function Choice({
             <label
               key={o.value}
               lang={o.lang}
-              className={`flex min-h-12 cursor-pointer items-center justify-center gap-1.5 border-line px-2 text-center font-semibold leading-tight transition-colors [&:not(:first-child)]:border-l has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:-outline-offset-4 has-[:focus-visible]:outline-ink ${on ? "bg-primary-container text-on-primary-container" : "text-ink-2 hover:bg-primary/8"}`}
+              className={`flex min-h-12 cursor-pointer items-center justify-center gap-1.5 border-line px-2 text-center font-semibold leading-tight transition-colors [&:not(:first-child)]:border-l has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:-outline-offset-4 has-[:focus-visible]:outline-ink ${on ? "bg-primary text-on-primary" : "text-ink-2 hover:bg-primary/8"}`}
             >
               <input type="radio" name={title} value={o.value} checked={on} onChange={() => onChange(o.value)} className="sr-only" />
               {on && <Icon name="check" size={18} />}

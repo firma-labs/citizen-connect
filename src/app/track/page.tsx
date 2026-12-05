@@ -21,12 +21,16 @@ export default function TrackPage() {
   const staff = useIsStaff();
   return (
     <>
-      <AppBar publicPage back={staff ? "/" : "/welcome"} />
-      <Screen>
-        <Suspense>
-          <Track />
-        </Suspense>
-      </Screen>
+      {/* A citizen page: the warm accent, and the dark footer across the full width. */}
+      <div className="theme-citizen flex flex-1 flex-col">
+        <AppBar publicPage back={staff ? "/" : "/welcome"} />
+        <Screen padBottom={false}>
+          <Suspense>
+            <Track />
+          </Suspense>
+        </Screen>
+        <PublicFooter navSpace={staff} />
+      </div>
       {staff && <BottomNav />}
     </>
   );
@@ -85,8 +89,9 @@ function Track() {
 
   return (
     <>
-      <h1 className="text-[1.7rem] font-extrabold">{t("track.title")}</h1>
-      <form onSubmit={check} className="mt-4 space-y-5">
+      <h1 className="text-[1.9rem] font-bold tracking-tight">{t("track.title")}</h1>
+      <p className="mt-1 text-ink-2">{t("welcome.status.hint")}</p>
+      <form onSubmit={check} className="card mt-5 space-y-5 p-5">
         <Field id="token" label="track.token">
           <input
             id="token"
@@ -171,7 +176,6 @@ function Track() {
           {t("track.staff")}
         </Link>
       </p>
-      <PublicFooter />
     </>
   );
 }

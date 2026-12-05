@@ -3,6 +3,7 @@
 import { CopyToken } from "@/components/ui/CopyToken";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageEditor } from "@/components/PageEditor";
+import { Rosette } from "@/components/Rosette";
 import { VenuePicker } from "@/components/VenuePicker";
 import { AppBar, BottomNav, Screen } from "@/components/ui/AppBar";
 import { Button } from "@/components/ui/Button";
@@ -208,7 +209,8 @@ export default function CapturePage() {
       <>
         <AppBar title="token.title" back="/" />
         <Screen>
-          <div className="rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-4 sm:p-6">
+          <div className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-night p-4 sm:p-6">
+            <Rosette className="-left-24 -top-24 -z-10 h-72 w-72 text-white/15" />
             <TokenCard token={issued.token} pages={issued.pages} issuedAt={issued.at} />
           </div>
           <p className="mx-auto mt-4 max-w-md text-center text-[0.92rem] text-ink-3">{t("token.saved")}</p>
@@ -245,7 +247,7 @@ export default function CapturePage() {
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
             <p className="text-ink-3">{t("capture.count")}</p>
-            <p className="font-display text-[2.4rem] font-bold leading-none tracking-tight text-indigo-800">{pages.length}</p>
+            <p className="font-display text-[2.4rem] font-bold leading-none tracking-tight text-ink">{pages.length}</p>
           </div>
           {token && (
             <div className="flex items-center gap-0.5">
@@ -258,9 +260,9 @@ export default function CapturePage() {
         <button
           onClick={() => cameraInput.current?.click()}
           disabled={!token}
-          className="group relative isolate flex min-h-52 w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 text-ink transition-[filter] hover:brightness-[0.98] active:brightness-95 disabled:opacity-50"
+          className="group relative isolate flex min-h-52 w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-[var(--radius-hero)] bg-surface-container p-6 text-ink transition-[filter] hover:brightness-[0.98] active:brightness-95 disabled:opacity-50"
         >
-          <span className="relative grid h-[4.5rem] w-[4.5rem] place-items-center rounded-[1.25rem] bg-primary text-on-primary shadow-[var(--elevation-3)]">
+          <span className="relative grid h-[4.5rem] w-[4.5rem] place-items-center rounded-full bg-primary text-on-primary shadow-[var(--elevation-3)]">
             <Icon name="camera" size={32} />
           </span>
           <span className="relative text-[1.25rem] font-semibold leading-snug">
@@ -372,7 +374,7 @@ export default function CapturePage() {
       <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-surface/95 px-4 py-3 backdrop-blur-md lg:bottom-0">
         <div className="mx-auto flex max-w-2xl gap-3">
           {pages.length > 0 && (
-            <Button variant="danger" size="lg" icon="trash" onClick={() => void discard()}>
+            <Button variant="danger" size="lg" icon="trash" className="shrink-0 whitespace-nowrap px-5!" onClick={() => void discard()}>
               {t("capture.discard")}
             </Button>
           )}

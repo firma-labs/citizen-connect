@@ -17,11 +17,12 @@ export function StatTile({ tone, value, label, sub, href }: { tone: Tone; value:
   const body = (
     <>
       <span className={`block font-display text-[2rem] font-bold leading-none tracking-tight ${t.value}`}>{value}</span>
-      <span className={`mt-2 block text-[0.88rem] font-semibold leading-snug ${t.label}`}>{label}</span>
+      <span className={`mt-2 block text-[0.8rem] font-semibold leading-snug tracking-[-0.01em] ${t.label}`}>{label}</span>
       {sub && <span className={`mt-0.5 block text-[0.8rem] leading-snug opacity-80 ${t.label}`}>{sub}</span>}
     </>
   );
-  const cls = `block min-w-0 break-words rounded-[var(--radius-panel)] p-4 ${t.box}`;
+  // Side padding is tight so a long word ("department") fits three tiles across a small phone.
+  const cls = `block min-w-0 break-words rounded-[var(--radius-panel)] px-2.5 py-4 sm:px-4 ${t.box}`;
   return href ? (
     <Link href={href} className={`${cls} raised`}>
       {body}

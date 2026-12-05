@@ -199,7 +199,7 @@ export function RescanPanel({
             <button
               disabled={busy}
               onClick={() => shoot(null)}
-              className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-[var(--radius-control)] border-2 border-dashed border-indigo-200 bg-white/60 text-indigo-800 disabled:opacity-40"
+              className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-[var(--radius-control)] border-2 border-dashed border-rule-strong bg-white/60 text-ink disabled:opacity-40"
             >
               <Icon name="plus" size={32} />
               <span className="font-semibold">{t("rescan.add")}</span>

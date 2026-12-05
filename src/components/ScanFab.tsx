@@ -5,11 +5,9 @@ import { useI18n } from "@/lib/i18n";
 import { Icon } from "./ui/Icon";
 
 /**
- * Material 3 floating action button for the app's main action: icon only,
- * in the softer tonal colours so it sits lightly over the lists (Queue,
- * Applications). Scanning is an action, not a place, so it floats instead of
- * taking a tab; Home has its own large Scan button. The label stays for
- * screen readers and as a tooltip.
+ * Floating Scan button for wide screens, where there is no bottom bar: the
+ * app's main action over the lists (Queue, Applications). On phones Scan is
+ * the raised button in the middle of the bottom bar instead.
  */
 export function ScanFab() {
   const { t } = useI18n();
@@ -18,9 +16,10 @@ export function ScanFab() {
       href="/capture"
       aria-label={t("home.scan.label")}
       title={t("home.scan.label")}
-      className="fixed right-4 z-10 grid h-14 w-14 place-items-center rounded-[16px] bg-primary-container text-on-primary-container shadow-[var(--elevation-1)] transition-[background-color,box-shadow] hover:bg-primary-container-hover hover:shadow-[var(--elevation-3)] bottom-[calc(68px+16px+env(safe-area-inset-bottom))] lg:bottom-6 lg:right-6"
+      className="fixed bottom-6 right-6 z-10 hidden h-14 items-center gap-2 rounded-full bg-primary px-6 font-display font-semibold text-on-primary shadow-[var(--elevation-2)] transition-[background-color,box-shadow] hover:bg-primary-hover hover:shadow-[var(--elevation-3)] lg:inline-flex"
     >
-      <Icon name="camera" size={24} />
+      <Icon name="camera" size={22} />
+      {t("nav.scan")}
     </Link>
   );
 }

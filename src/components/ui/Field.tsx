@@ -13,6 +13,9 @@ export const inputClass = (attention?: Attention, invalid?: boolean) =>
     invalid ? "border-red-600" : attention === "low" ? "border-marigold-500 bg-marigold-50/50" : attention === "medium" ? "border-marigold-200" : "border-line",
   ].join(" ");
 
+/** A dropdown: the field style with our own arrow and room for it on the right. */
+export const selectClass = (attention?: Attention, invalid?: boolean) => `${inputClass(attention, invalid)} select-arrow pr-11`;
+
 /**
  * Label above the control, optional English label beneath it, hint text, and
  * an attention message when the AI was unsure. Only uncertain fields say

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { ScanFab } from "@/components/ScanFab";
 import { AppBar, BottomNav, Screen } from "@/components/ui/AppBar";
 import { Button } from "@/components/ui/Button";
-import { inputClass } from "@/components/ui/Field";
+import { inputClass, selectClass } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { StatusTag } from "@/components/ui/StatusTag";
 import { daysOpen, isOverdue } from "@/lib/dashboard";
@@ -71,13 +71,14 @@ export default function ApplicationsPage() {
       <Screen wide>
         <h1 className="mb-4 text-[1.7rem] font-bold tracking-tight">{t("apps.title")}</h1>
 
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <label className="relative col-span-2 lg:col-span-1">
+        {/* The two dropdowns sit side by side only where their text fits (not on a phone). */}
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <label className="relative sm:col-span-2 lg:col-span-1">
             <span className="sr-only">{t("apps.search")}</span>
             <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("apps.search")} className={`${inputClass()} pl-11`} />
           </label>
-          <select aria-label={t("apps.department")} value={fd} onChange={(e) => setFd(e.target.value)} className={`${inputClass()} min-w-0 truncate`}>
+          <select aria-label={t("apps.department")} value={fd} onChange={(e) => setFd(e.target.value)} className={`${selectClass()} min-w-0`}>
             <option value="">{t("apps.allDepartments")}</option>
             {DEPARTMENTS.map((d) => (
               <option key={d.code} value={d.code}>
@@ -85,7 +86,7 @@ export default function ApplicationsPage() {
               </option>
             ))}
           </select>
-          <select aria-label={t("apps.session")} value={fsess} onChange={(e) => setFsess(e.target.value)} className={`${inputClass()} min-w-0 truncate`}>
+          <select aria-label={t("apps.session")} value={fsess} onChange={(e) => setFsess(e.target.value)} className={`${selectClass()} min-w-0`}>
             <option value="">{t("apps.allSessions")}</option>
             {sessions.map(([k, s]) => (
               <option key={k} value={k}>
@@ -95,12 +96,8 @@ export default function ApplicationsPage() {
           </select>
         </div>
 
-        {/* Status: chips with counts (Material 3 filter chips), one row, swipe if they don't fit. */}
-        <div
-          role="group"
-          aria-label={t("apps.status")}
-          className="-mx-4 mt-3 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
-        >
+        {/* Status: chips with counts. All four always show: two by two on a phone, one row from tablet up. */}
+        <div role="group" aria-label={t("apps.status")} className="mt-3 mb-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {CHIPS.map((c) => {
             const on = fs === c.f;
             const n = base.filter((r) => inStatus(r, c.f)).length;
@@ -113,11 +110,11 @@ export default function ApplicationsPage() {
                   setFs(c.f);
                   setLimit(PAGE);
                 }}
-                className={`flex h-10 shrink-0 items-center gap-2 rounded-[10px] px-3.5 font-medium transition-colors ${on ? "bg-primary-container text-on-primary-container" : "bg-surface-container text-ink-2 hover:bg-surface-container-high"}`}
+                className={`flex min-h-11 min-w-0 items-center gap-2 rounded-full px-4 py-1.5 text-left font-medium leading-tight transition-colors ${on ? "bg-primary text-on-primary" : "bg-surface-container text-ink-2 hover:bg-surface-container-high"}`}
               >
-                {on ? <Icon name="check" size={18} /> : c.dot && <span aria-hidden className={`h-2 w-2 rounded-full ${c.dot}`} />}
-                {t(c.label)}
-                <span className={`font-display text-[0.88rem] font-bold ${on ? "" : "text-ink-3"}`}>{num(n)}</span>
+                {on ? <Icon name="check" size={18} className="shrink-0" /> : c.dot && <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${c.dot}`} />}
+                <span className="min-w-0">{t(c.label)}</span>
+                <span className={`ml-auto font-display text-[0.88rem] font-bold sm:ml-0 ${on ? "" : "text-ink-3"}`}>{num(n)}</span>
               </button>
             );
           })}

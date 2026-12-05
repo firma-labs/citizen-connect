@@ -6,7 +6,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { DEPARTMENTS, refLabel, type DepartmentCode } from "@/lib/reference";
 import type { Application } from "@/lib/types";
 import { Button } from "./ui/Button";
-import { inputClass } from "./ui/Field";
+import { inputClass, selectClass } from "./ui/Field";
 import { Notice } from "./ui/Notice";
 
 type Action = "acknowledge" | "in_progress" | "remind" | "transfer" | "resolve" | "reopen";
@@ -124,7 +124,7 @@ export function CaseActions({ app, onChange }: { app: Application; onChange: (a:
                 required
                 value={department}
                 onChange={(e) => setDepartment(e.target.value as DepartmentCode)}
-                className={`${inputClass()} mt-1`}
+                className={`${selectClass()} mt-1`}
               >
                 <option value="" disabled>
                   {t("case.chooseDepartment")}
