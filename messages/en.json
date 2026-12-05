@@ -745,6 +745,19 @@
       "body": "Scan, check and forward applications, and follow them up.",
       "button": "Staff sign in",
       "open": "Open the staff app"
+    },
+    "photos": {
+      "title": "At the Janata Darbar",
+      "note": "Photos from Janata Darbar sessions.",
+      "credit": "Photos: ganeshnaikjanatadarbar.com",
+      "alt": {
+        "letter": "A citizen hands her application to the Minister",
+        "hall": "A full hall waiting to be heard",
+        "panel": "Officials of the departments at one table",
+        "elder": "The Minister goes to an elderly applicant",
+        "applicant": "A young woman presents her application",
+        "audience": "Citizens and officials at a Darbar session"
+      }
     }
   },
   "story": {

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -38,17 +39,32 @@ function Welcome() {
   const staff = useIsStaff();
   return (
     <div className="pb-10">
-      <section className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 sm:p-10">
-        <h1 className="font-display text-[2.1rem] font-bold leading-tight tracking-tight sm:text-[2.6rem]">{t("app.name")}</h1>
-        <p className="mt-2 text-[1.2rem] font-semibold text-indigo-800">{t("welcome.tagline")}</p>
-        <p className="mt-3 max-w-2xl text-ink-2">{t("welcome.lead")}</p>
-        <div className="mt-6 max-w-xl">
-          <StatusCheck />
+      <section className="relative isolate overflow-hidden rounded-[var(--radius-hero)] bg-gradient-to-br from-indigo-50 via-sky-50 to-mint-50 p-6 sm:p-10 lg:grid lg:grid-cols-[1fr_minmax(0,26rem)] lg:items-center lg:gap-10">
+        {/* A citizen handing in her letter: on phones above the text, on wide screens beside it. */}
+        <div className="relative -mx-6 -mt-6 mb-6 aspect-[16/9] overflow-hidden sm:-mx-10 sm:-mt-10 sm:mb-8 lg:order-last lg:m-0 lg:aspect-[4/3] lg:rounded-[var(--radius-panel)] lg:shadow-[var(--elevation-2)]">
+          <Image
+            src={DARBAR_HERO.src}
+            alt={t(DARBAR_HERO.alt)}
+            fill
+            sizes="(min-width: 1024px) 26rem, 100vw"
+            loading="eager"
+            fetchPriority="high"
+            className="object-cover"
+          />
+        </div>
+        <div>
+          <h1 className="font-display text-[2.1rem] font-bold leading-tight tracking-tight sm:text-[2.6rem]">{t("app.name")}</h1>
+          <p className="mt-2 text-[1.2rem] font-semibold text-indigo-800">{t("welcome.tagline")}</p>
+          <p className="mt-3 max-w-2xl text-ink-2">{t("welcome.lead")}</p>
+          <div className="mt-6 max-w-xl">
+            <StatusCheck />
+          </div>
         </div>
       </section>
 
       <HowItWorks />
       <Figures />
+      <DarbarPhotos />
       <Stories />
 
       <section aria-labelledby="staff" className="mt-10 rounded-[var(--radius-panel)] bg-surface-container p-6 sm:flex sm:items-center sm:justify-between sm:gap-6">
@@ -448,6 +464,51 @@ function Stories() {
           {t("welcome.stories.cta")}
         </Link>
       </p>
+    </section>
+  );
+}
+
+/** Photos from Janata Darbar sessions (the office's own site, ganeshnaikjanatadarbar.com), in public/darbar. */
+const DARBAR_HERO = { src: "/darbar/letter.jpg", alt: "welcome.photos.alt.letter" } as const;
+const DARBAR_PHOTOS: { src: string; alt: MessageKey }[] = [
+  { src: "/darbar/hall.jpg", alt: "welcome.photos.alt.hall" },
+  { src: "/darbar/panel.jpg", alt: "welcome.photos.alt.panel" },
+  { src: "/darbar/elder.jpg", alt: "welcome.photos.alt.elder" },
+  { src: "/darbar/applicant.jpg", alt: "welcome.photos.alt.applicant" },
+  { src: "/darbar/audience.jpg", alt: "welcome.photos.alt.audience" },
+];
+
+/**
+ * "At the Janata Darbar": real photos from the sessions. Phones swipe through
+ * them (like the stories); wider screens show one large photo and four small.
+ */
+function DarbarPhotos() {
+  const { t } = useI18n();
+  return (
+    <section aria-labelledby="darbar-photos" className="mt-10">
+      <h2 id="darbar-photos" className="text-[1.35rem] font-bold">
+        {t("welcome.photos.title")}
+      </h2>
+      <p className="mt-1 text-[0.92rem] text-ink-3">{t("welcome.photos.note")}</p>
+      <ul className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
+        {DARBAR_PHOTOS.map((p, i) => (
+          <li key={p.src} className={`w-[85%] shrink-0 snap-center sm:w-auto ${i === 0 ? "sm:col-span-2 lg:row-span-2" : ""}`}>
+            <figure className="flex h-full flex-col">
+              <div className={`relative aspect-[4/3] overflow-hidden rounded-[var(--radius-panel)] bg-surface-container ${i === 0 ? "lg:aspect-auto lg:flex-1" : ""}`}>
+                <Image
+                  src={p.src}
+                  alt={t(p.alt)}
+                  fill
+                  sizes={i === 0 ? "(min-width: 1024px) 36rem, (min-width: 640px) 90vw, 85vw" : "(min-width: 1024px) 18rem, (min-width: 640px) 45vw, 85vw"}
+                  className="object-cover"
+                />
+              </div>
+              <figcaption className="mt-2 text-[0.9rem] leading-snug text-ink-2">{t(p.alt)}</figcaption>
+            </figure>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-[0.8rem] text-ink-3">{t("welcome.photos.credit")}</p>
     </section>
   );
 }
