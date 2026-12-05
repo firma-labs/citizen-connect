@@ -675,7 +675,9 @@ function MonthlyTrend({ monthly }: { monthly: ResolutionFigures["monthly"] }) {
             {" · "}
             {t("welcome.figures.monthRow", { received: num(monthly[shown].received), resolved: num(monthly[shown].resolved) })}
           </p>
-          <div className="mt-3 flex h-36 items-end gap-[3px] border-b border-ink/15 sm:gap-2 lg:h-60" onMouseLeave={() => setActive(null)}>
+          {/* Columns have a top width, so a chart with only a month or two (early in the
+              pilot) stays a row of slim columns instead of a few very wide ones. */}
+          <div className="mt-3 flex h-36 items-end justify-evenly gap-[3px] border-b border-ink/15 sm:gap-2 lg:h-60" onMouseLeave={() => setActive(null)}>
             {monthly.map((m, i) => (
               <button
                 key={m.month}
@@ -684,20 +686,21 @@ function MonthlyTrend({ monthly }: { monthly: ResolutionFigures["monthly"] }) {
                 onMouseEnter={() => setActive(i)}
                 onFocus={() => setActive(i)}
                 onClick={() => setActive(i)}
-                className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] rounded-t-[8px] px-[1px] outline-offset-2 transition-colors ${shown === i ? "bg-white" : ""}`}
+                className={`flex h-full min-w-0 max-w-14 flex-1 items-end justify-center gap-[2px] rounded-t-[8px] px-[1px] outline-offset-2 transition-colors ${shown === i ? "bg-white/80" : ""}`}
               >
-                <i className="block w-full max-w-4 rounded-t-full bg-[#e8951a]" style={{ height: `${(m.received / max) * 100}%` }} />
-                <i className="block w-full max-w-4 rounded-t-full bg-mint-700" style={{ height: `${(m.resolved / max) * 100}%` }} />
+                {/* A month with nothing still shows a short stub, so it reads as "0", not as a gap. */}
+                <i className={`block w-full max-w-4 rounded-t-full bg-[#e8951a] ${m.received ? "" : "opacity-45"}`} style={{ height: `max(4px, ${(m.received / max) * 100}%)` }} />
+                <i className={`block w-full max-w-4 rounded-t-full bg-mint-700 ${m.resolved ? "" : "opacity-45"}`} style={{ height: `max(4px, ${(m.resolved / max) * 100}%)` }} />
               </button>
             ))}
           </div>
-          <div className="mt-1.5 flex gap-[3px] sm:gap-2" aria-hidden>
+          <div className="mt-1.5 flex justify-evenly gap-[3px] sm:gap-2" aria-hidden>
             {monthly.map((m, i) => {
               // On phones every other month is labelled, always including the latest.
               const phoneLabel = monthly.length <= 6 || (last - i) % 2 === 0;
               return (
                 // Wider than a month column on phones: centred under it, spilling over its unlabelled neighbours.
-                <span key={m.month} className={`flex min-w-0 flex-1 justify-center whitespace-nowrap text-[0.7rem] leading-tight text-ink-3 ${phoneLabel ? "" : "max-sm:invisible"}`}>
+                <span key={m.month} className={`flex min-w-0 max-w-14 flex-1 justify-center whitespace-nowrap text-[0.7rem] leading-tight text-ink-3 ${phoneLabel ? "" : "max-sm:invisible"}`}>
                   {short(m.month)}
                 </span>
               );
