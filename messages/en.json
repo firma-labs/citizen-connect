@@ -170,7 +170,7 @@
       "body": "All staff together can run {n} AI readings a day. Enter the details by hand, or read again tomorrow."
     },
     "onSpot": {
-      "label": "Resolved on the spot by the Minister",
+      "label": "Resolved on the spot by the Honourable Minister",
       "hint": "Tick this if it was settled at the Darbar. It is still routed and recorded, then closed straight away.",
       "remark": "What was decided"
     },
@@ -489,7 +489,7 @@
     "reminder": "Reminder sent to the department",
     "transferred": "Sent from {from} to {to} ({days}-day response time)",
     "resolved": "Resolved",
-    "resolvedOnSpot": "Resolved on the spot by the Minister",
+    "resolvedOnSpot": "Resolved on the spot by the Honourable Minister",
     "reopened": "Reopened",
     "archived": "Archived",
     "restored": "Restored",
@@ -565,7 +565,7 @@
       "overdue": "Overdue now"
     },
     "brief": {
-      "title": "Briefing for the Minister",
+      "title": "Briefing for the Honourable Minister",
       "sub": "A short read-out of these figures in English and Marathi, ready before the next Darbar. Uses one AI reading.",
       "write": "Write AI briefing",
       "again": "Write again",
@@ -750,10 +750,10 @@
       "title": "At the Janata Darbar",
       "note": "Photos from Janata Darbar sessions.",
       "alt": {
-        "letter": "A citizen hands her application to the Minister",
+        "letter": "A citizen hands her application to the Honourable Minister",
         "hall": "A full hall waiting to be heard",
         "panel": "Officials of the departments at one table",
-        "elder": "The Minister goes to an elderly applicant",
+        "elder": "The Honourable Minister goes to an elderly applicant",
         "applicant": "A young woman presents her application",
         "audience": "Citizens and officials at a Darbar session"
       },
