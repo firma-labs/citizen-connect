@@ -12,7 +12,7 @@
 #
 # The containers are told not to restart on their own, so they stay down when
 # the Mac or Docker starts and come up only when this script (or
-# scripts/start-dev.sh, which calls it) starts them.
+# scripts/dev.sh, which calls it) starts them.
 #
 # Uses the Supabase CLI: the project's own if installed, else one on the PATH,
 # else `npx supabase`. SUPABASE_CLI=/path/to/supabase names a specific one.
@@ -31,6 +31,11 @@ cli() {
   fi
 }
 running() { docker ps --format '{{.Names}}' | grep -qx "supabase_$1_$PROJECT"; }
+# Any of this project's containers, running or stopped (after Docker restarts
+# they are left stopped, since they no longer restart on their own).
+leftover() { [ -n "$(docker ps -aq --filter "label=com.supabase.cli.project=$PROJECT")" ]; }
+# Stop and remove the containers (the data stays in its volume). Quiet unless it fails.
+stop_stack() { local out; out="$(cli stop 2>&1)" || { echo "$out" >&2; return 1; }; }
 
 COMMAND="${1:-}"
 [ $# -gt 0 ] && shift
@@ -49,10 +54,12 @@ case "$COMMAND" in
     if running db; then
       if { [ "$STUDIO" = 1 ] && ! running studio; } || { [ "$STUDIO" = 0 ] && running studio; }; then
         echo "  restarting the local database to turn Studio $([ "$STUDIO" = 1 ] && echo on || echo off)"
-        cli stop >/dev/null
+        stop_stack
       fi
     fi
     if ! running db; then
+      # Clear away containers left stopped by a Docker restart, or the start trips over them.
+      if leftover; then stop_stack; fi
       if [ "$STUDIO" = 1 ]; then
         # These two settings override supabase/config.toml for this start only.
         SUPABASE_STUDIO_ENABLED=true SUPABASE_API_ENABLED=true cli start >/dev/null
@@ -68,7 +75,14 @@ case "$COMMAND" in
     if running studio; then echo "  Studio    $STUDIO_URL"; else echo "  Studio    off (start with --studio to turn it on)"; fi
     ;;
   stop)
-    cli stop
+    if ! docker info >/dev/null 2>&1; then
+      echo "  Docker is not running, so the local database is not either"
+    elif leftover; then
+      stop_stack
+      echo "  the local database is stopped; its data is kept in a Docker volume"
+    else
+      echo "  the local database is not running"
+    fi
     ;;
   status)
     if running db; then
