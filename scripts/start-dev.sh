@@ -9,6 +9,11 @@
 #                                       need a restart of this script.
 #   ./scripts/start-dev.sh --funnel     expose on the public internet via tailscale funnel
 #   ./scripts/start-dev.sh --no-tailscale
+#   ./scripts/start-dev.sh --db         also start the local PostgreSQL (Supabase in Docker)
+#                                       and apply db/migrations/
+#   ./scripts/start-dev.sh --studio     --db, with Supabase Studio (table browser and SQL
+#                                       editor) turned on. Studio is off in supabase/config.toml;
+#                                       this switch is the way to turn it on.
 #
 # Flags combine, e.g. `./scripts/start-dev.sh --prod --funnel`.
 #
@@ -18,8 +23,11 @@
 # HTTPS port 8443 is used so this never clobbers another project's serve/funnel on 443.
 #
 # Data: JSON files in .data/ on this machine in every mode (Vercel Blob is used
-# only when deployed on Vercel). The Next.js server runs in the foreground;
-# Ctrl+C stops it and removes the tailscale config this script added.
+# only when deployed on Vercel). The app does not use the local database yet;
+# --db and --studio are for working on the schema in db/. The database keeps
+# running after this script ends: `db/local.sh stop` stops it.
+# The Next.js server runs in the foreground; Ctrl+C stops it and removes the
+# tailscale config this script added.
 
 set -uo pipefail
 
@@ -30,12 +38,16 @@ TS_HTTPS_PORT="${TS_HTTPS_PORT:-8443}"
 USE_FUNNEL=0
 USE_TAILSCALE=1
 PROD=0
+USE_DB=0
+USE_STUDIO=0
 for arg in "$@"; do
   case "$arg" in
     --funnel) USE_FUNNEL=1 ;;
     --no-tailscale) USE_TAILSCALE=0 ;;
     --prod|--production) PROD=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    --db) USE_DB=1 ;;
+    --studio) USE_DB=1; USE_STUDIO=1 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
@@ -71,6 +83,17 @@ log_ok "in $(pwd), node $(node -v)"
 
 if [ ! -f .env.local ] && ! grep -qE "^ANTHROPIC_API_KEY=.+" .env 2>/dev/null; then
   log_info "no ANTHROPIC_API_KEY in .env / .env.local — AI runs in mock mode, store is local files (.data/). See .env.example."
+fi
+
+# --- Stage: local database (only with --db or --studio) -------------------------
+if [ "$USE_DB" = 1 ]; then
+  log_stage "Starting the local database$([ "$USE_STUDIO" = 1 ] && echo " with Studio")"
+  if [ "$USE_STUDIO" = 1 ]; then
+    ./db/local.sh start --studio || fail_and_stop "the local database did not start"
+  else
+    ./db/local.sh start || fail_and_stop "the local database did not start"
+  fi
+  log_ok "local database is up"
 fi
 
 # --- Stage: free the app port --------------------------------------------------
@@ -149,6 +172,8 @@ print_banner() {
     node -e 'require("qrcode").toString(process.argv[1],{type:"terminal",small:true},(e,s)=>{if(!e)console.log(s)})' "$TS_URL" 2>/dev/null || true
   fi
   echo "  Health: http://localhost:$APP_PORT/api/health"
+  if [ "$USE_DB" = 1 ]; then echo "  Database: postgresql://postgres:postgres@127.0.0.1:54422/postgres"; fi
+  if [ "$USE_STUDIO" = 1 ]; then echo "  Studio: http://127.0.0.1:54423"; fi
   echo "  Ctrl+C to stop."
 }
 

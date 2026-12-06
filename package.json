@@ -19,6 +19,9 @@
     "i18n:check": "node scripts/i18n.mjs check",
     "i18n:export": "node scripts/i18n.mjs export",
     "i18n:import": "node scripts/i18n.mjs import",
+    "db:start": "db/local.sh start",
+    "db:studio": "db/local.sh start --studio",
+    "db:stop": "db/local.sh stop",
     "db:migrate:local": "db/migrate.sh --local",
     "db:proof": "node scripts/db-proof.mts"
   },

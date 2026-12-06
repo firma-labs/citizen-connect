@@ -17,25 +17,38 @@ This is the schema only. The app still runs on JSON files (local) and Vercel Blo
 | `db/reports/*.sql` | Ten report queries, one `SELECT` each |
 | `db/maintenance/*.sql` | Delete a test run, delete an office's records, rebuild scores for imported records |
 | `scripts/db-proof.mts` | Loads mock applications and checks the round trip and the report figures (67 checks) |
-| `supabase/config.toml` | A local Supabase in Docker for this project (database and Studio only) |
+| `supabase/config.toml` | A local Supabase in Docker for this project. Database only by default; Studio is off |
+| `db/local.sh` | Starts and stops that local database, with or without Studio |
 
 `001` and `002` are what the app needs to run as it does today. `003` is needed before the acceptance test, with one engine or two. `004` is needed only for the two-engine comparison.
 
 ### Running it locally
 
-```bash
-npx supabase start
-```
+The database alone, with the migrations applied:
 
 ```bash
-npm run db:migrate:local
+npm run db:start
+```
+
+The same with Studio, the table browser and SQL editor:
+
+```bash
+npm run db:studio
 ```
 
 ```bash
 npm run db:proof
 ```
 
-The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is not a dependency of this repository (see open decision 14); `npx` fetches it on first use.
+```bash
+npm run db:stop
+```
+
+The dev start-up script takes the same two switches, so the app and the database come up together: `./scripts/start-dev.sh --db`, or `./scripts/start-dev.sh --studio`. Without either it leaves the database alone, since the app does not use it yet.
+
+Studio is off in `supabase/config.toml` to keep the local stack light (it brings three more containers). `--studio` turns it on for that start by overriding the setting through the environment (`SUPABASE_STUDIO_ENABLED`, `SUPABASE_API_ENABLED`); a later start without the switch turns it off again. The data is kept either way.
+
+The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio, when on, is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is not a dependency of this repository (see open decision 14): `db/local.sh` uses the project's own copy if one is installed, else one on the PATH, else `npx supabase`, which fetches it on first use.
 
 The proof script creates its own scratch database on that server, runs everything there and drops it. It needs `psql` on the PATH and a Node version that runs TypeScript directly (22.18 or later; tested on 24.3). `DATABASE_URL=... npm run db:proof` points it at another server.
 
@@ -533,6 +546,6 @@ Each with a recommendation. None blocks merging the schema.
 11. **Per-office AI limits and settings.** Today they are environment variables for the whole deployment. Recommended: columns on `tenants` when a second office is onboarded.
 12. **Stricter concealment of the engine.** The API layer keeps engine names out of responses. If that is not thought enough, the request-serving role can be denied the engine columns outright with column privileges, with a second role for reports. Recommended: not now; revisit if the comparison is ever run by people with database access.
 13. **Supabase's Data API.** The schema is outside `public`, so the API does not serve it. Recommended: leave `citizen_connect` out of the exposed schemas on the hosted project, and turn the Data API off if nothing else uses it.
-14. **Add the Supabase command line tool as a development dependency?** Recommended: yes, pinned, with `db:start` and `db:stop` scripts, so everyone runs the same version. Left out here to keep this change to the schema.
+14. **Add the Supabase command line tool as a development dependency?** Recommended: yes, pinned, so everyone runs the same version and `db/local.sh` never falls back to `npx`. Left out here to keep this change to the schema.
 15. **Validate `letter_date` as a date in the API.** Recommended: yes, a small change in the verify route when the app is switched over.
 16. **Briefing languages.** `briefings` stores English and Marathi text, as the app produces today. An office in another state needs a different second language. Recommended: change to text by language code when the second office's language is known.
