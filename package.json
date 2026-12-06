@@ -18,7 +18,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "i18n:check": "node scripts/i18n.mjs check",
     "i18n:export": "node scripts/i18n.mjs export",
-    "i18n:import": "node scripts/i18n.mjs import"
+    "i18n:import": "node scripts/i18n.mjs import",
+    "db:migrate:local": "db/migrate.sh --local",
+    "db:proof": "node scripts/db-proof.mts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^1.1.3",
