@@ -44,7 +44,9 @@ npm run db:proof
 npm run db:stop
 ```
 
-The dev start-up script takes the same two switches, so the app and the database come up together: `./scripts/start-dev.sh --db`, or `./scripts/start-dev.sh --studio`. Without either it leaves the database alone, since the app does not use it yet.
+The dev start-up script brings the database up with the app: `./scripts/start-dev.sh`, or `./scripts/start-dev.sh --studio` for Studio as well. `--no-db` skips it, for a machine without Docker running; the app does not use the database yet.
+
+The local database is off until one of these scripts starts it. The Supabase CLI creates its containers to restart whenever Docker starts; `db/local.sh` switches that off after every start, so nothing comes back on its own after the Mac or Docker restarts. For the same reason, start it through the scripts rather than with `supabase start` by hand.
 
 Studio is off in `supabase/config.toml` to keep the local stack light (it brings three more containers). `--studio` turns it on for that start by overriding the setting through the environment (`SUPABASE_STUDIO_ENABLED`, `SUPABASE_API_ENABLED`); a later start without the switch turns it off again. The data is kept either way.
 

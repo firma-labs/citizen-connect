@@ -1,10 +1,14 @@
 # Local Supabase for Citizen Connect, run in Docker by the Supabase CLI.
 #
-# Start and stop it through the project's scripts, not by hand:
+# It is off until the project's scripts bring it up. Its containers do not
+# start on their own when the Mac or Docker starts.
 #
-#   ./scripts/start-dev.sh --db        the app, plus the database
+#   ./scripts/start-dev.sh             the app and the database
 #   ./scripts/start-dev.sh --studio    the app, the database and Studio
 #   db/local.sh start [--studio]       the database alone (also: stop, status)
+#
+# Start it through those scripts, not with `supabase start` by hand: the CLI
+# creates containers that restart with Docker, and db/local.sh switches that off.
 #
 # Only the database runs by default. Studio (the table browser and SQL editor)
 # and the API gateway it is served through are off in this file and are turned

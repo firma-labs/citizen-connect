@@ -10,6 +10,10 @@
 # Studio is off in supabase/config.toml; --studio turns it on for this start.
 # A later start without --studio turns it off again.
 #
+# The containers are told not to restart on their own, so they stay down when
+# the Mac or Docker starts and come up only when this script (or
+# scripts/start-dev.sh, which calls it) starts them.
+#
 # Uses the Supabase CLI: the project's own if installed, else one on the PATH,
 # else `npx supabase`. SUPABASE_CLI=/path/to/supabase names a specific one.
 set -euo pipefail
@@ -56,6 +60,9 @@ case "$COMMAND" in
         cli start >/dev/null
       fi
     fi
+    # The CLI creates its containers with "restart unless stopped", which brings
+    # them back whenever Docker starts. Switch that off for this project's containers.
+    docker ps -q --filter "label=com.supabase.cli.project=$PROJECT" | xargs docker update --restart=no >/dev/null
     "$ROOT/db/migrate.sh" --local
     echo "  database  $DB_URL"
     if running studio; then echo "  Studio    $STUDIO_URL"; else echo "  Studio    off (start with --studio to turn it on)"; fi
@@ -72,7 +79,7 @@ case "$COMMAND" in
     fi
     ;;
   *)
-    sed -n '2,13p' "${BASH_SOURCE[0]}"
+    sed -n '2,17p' "${BASH_SOURCE[0]}"
     exit 2
     ;;
 esac

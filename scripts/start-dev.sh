@@ -9,11 +9,10 @@
 #                                       need a restart of this script.
 #   ./scripts/start-dev.sh --funnel     expose on the public internet via tailscale funnel
 #   ./scripts/start-dev.sh --no-tailscale
-#   ./scripts/start-dev.sh --db         also start the local PostgreSQL (Supabase in Docker)
-#                                       and apply db/migrations/
-#   ./scripts/start-dev.sh --studio     --db, with Supabase Studio (table browser and SQL
-#                                       editor) turned on. Studio is off in supabase/config.toml;
+#   ./scripts/start-dev.sh --studio     also turn on Supabase Studio (table browser and SQL
+#                                       editor). Studio is off in supabase/config.toml;
 #                                       this switch is the way to turn it on.
+#   ./scripts/start-dev.sh --no-db      do not start the local database (no Docker needed)
 #
 # Flags combine, e.g. `./scripts/start-dev.sh --prod --funnel`.
 #
@@ -23,9 +22,13 @@
 # HTTPS port 8443 is used so this never clobbers another project's serve/funnel on 443.
 #
 # Data: JSON files in .data/ on this machine in every mode (Vercel Blob is used
-# only when deployed on Vercel). The app does not use the local database yet;
-# --db and --studio are for working on the schema in db/. The database keeps
-# running after this script ends: `db/local.sh stop` stops it.
+# only when deployed on Vercel).
+#
+# Local database: this script is what brings up the local PostgreSQL (Supabase
+# in Docker, supabase/config.toml) and applies db/migrations/. Its containers do
+# not start on their own when the Mac or Docker starts. It keeps running after
+# this script ends; `db/local.sh stop` stops it. The app does not use it yet.
+#
 # The Next.js server runs in the foreground; Ctrl+C stops it and removes the
 # tailscale config this script added.
 
@@ -38,19 +41,20 @@ TS_HTTPS_PORT="${TS_HTTPS_PORT:-8443}"
 USE_FUNNEL=0
 USE_TAILSCALE=1
 PROD=0
-USE_DB=0
+USE_DB=1
 USE_STUDIO=0
 for arg in "$@"; do
   case "$arg" in
     --funnel) USE_FUNNEL=1 ;;
     --no-tailscale) USE_TAILSCALE=0 ;;
     --prod|--production) PROD=1 ;;
-    --db) USE_DB=1 ;;
-    --studio) USE_DB=1; USE_STUDIO=1 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    --no-db) USE_DB=0 ;;
+    --studio) USE_STUDIO=1 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
+[ "$USE_DB" = 0 ] && [ "$USE_STUDIO" = 1 ] && { echo "--studio needs the database: drop --no-db"; exit 2; }
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -85,13 +89,13 @@ if [ ! -f .env.local ] && ! grep -qE "^ANTHROPIC_API_KEY=.+" .env 2>/dev/null; t
   log_info "no ANTHROPIC_API_KEY in .env / .env.local — AI runs in mock mode, store is local files (.data/). See .env.example."
 fi
 
-# --- Stage: local database (only with --db or --studio) -------------------------
+# --- Stage: local database (skipped with --no-db) --------------------------------
 if [ "$USE_DB" = 1 ]; then
   log_stage "Starting the local database$([ "$USE_STUDIO" = 1 ] && echo " with Studio")"
   if [ "$USE_STUDIO" = 1 ]; then
-    ./db/local.sh start --studio || fail_and_stop "the local database did not start"
+    ./db/local.sh start --studio || fail_and_stop "the local database did not start (--no-db starts the app without it)"
   else
-    ./db/local.sh start || fail_and_stop "the local database did not start"
+    ./db/local.sh start || fail_and_stop "the local database did not start (--no-db starts the app without it)"
   fi
   log_ok "local database is up"
 fi
