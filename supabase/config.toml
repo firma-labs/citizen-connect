@@ -10,6 +10,10 @@
 # Start it through those scripts, not with `supabase start` by hand: the CLI
 # creates containers that restart with Docker, and db/local.sh switches that off.
 #
+# This file is written for the Supabase CLI version pinned in package.json
+# (2.x), which the scripts use. CLI 3 refuses it: there [inbucket] is renamed
+# [local_smtp]. Change the pin and this file together.
+#
 # Studio (the table browser and SQL editor) and the API gateway it is served
 # through are off in this file. The scripts turn both on at every start.
 #

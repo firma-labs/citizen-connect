@@ -52,6 +52,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "papaparse": "5.7.1",
+    "supabase": "2.98.2",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

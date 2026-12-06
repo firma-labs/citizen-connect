@@ -54,7 +54,7 @@ The local database is off until one of these scripts starts it. The Supabase CLI
 
 Studio is switched off in `supabase/config.toml`; the scripts turn it on at every start by overriding the setting through the environment (`SUPABASE_STUDIO_ENABLED`, `SUPABASE_API_ENABLED`).
 
-The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is not a dependency of this repository (see open decision 14): `db/local.sh` uses the project's own copy if one is installed, else one on the PATH, else `npx supabase`, which fetches it on first use.
+The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is a development dependency, pinned to the exact version `supabase/config.toml` was written and tested with (2.98.2). The scripts use only that copy: a newer major version refuses the config file.
 
 The proof script creates its own scratch database on that server, runs everything there and drops it. It needs `psql` on the PATH and a Node version that runs TypeScript directly (22.18 or later; tested on 24.3). `DATABASE_URL=... npm run db:proof` points it at another server.
 
@@ -552,6 +552,6 @@ Each with a recommendation. None blocks merging the schema.
 11. **Per-office AI limits and settings.** Today they are environment variables for the whole deployment. Recommended: columns on `tenants` when a second office is onboarded.
 12. **Stricter concealment of the engine.** The API layer keeps engine names out of responses. If that is not thought enough, the request-serving role can be denied the engine columns outright with column privileges, with a second role for reports. Recommended: not now; revisit if the comparison is ever run by people with database access.
 13. **Supabase's Data API.** The schema is outside `public`, so the API does not serve it. Recommended: leave `citizen_connect` out of the exposed schemas on the hosted project, and turn the Data API off if nothing else uses it.
-14. **Add the Supabase command line tool as a development dependency?** Recommended: yes, pinned, so everyone runs the same version and `db/local.sh` never falls back to `npx`. Left out here to keep this change to the schema.
+14. **Supabase command line tool version.** Decided: it is a development dependency pinned to 2.98.2, the version the config was tested with. Still open: moving to version 3, which needs `[inbucket]` renamed to `[local_smtp]` in `supabase/config.toml`, a re-test of the scripts, and new Docker images. Recommended: not until there is a reason to.
 15. **Validate `letter_date` as a date in the API.** Recommended: yes, a small change in the verify route when the app is switched over.
 16. **Briefing languages.** `briefings` stores English and Marathi text, as the app produces today. An office in another state needs a different second language. Recommended: change to text by language code when the second office's language is known.

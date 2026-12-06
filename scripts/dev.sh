@@ -166,7 +166,7 @@ free_app_port || fail_and_stop "port $APP_PORT still in use"
 # --- Stage: local database and Studio --------------------------------------------
 log_stage "Starting the local database and Studio"
 DB_STARTED=1
-./db/local.sh start || fail_and_stop "the local database did not start (is Docker running?)"
+./db/local.sh start || fail_and_stop "the local database did not start (the reason is printed above)"
 log_ok "local database and Studio are up"
 
 # --- Stage: production build (before the phone URL goes live) --------------------
