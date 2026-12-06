@@ -570,7 +570,7 @@ function setUp(): { uat: Tenant; imported: Tenant; other: Tenant } {
   check("db/migrate.sh applies the four migrations in order", (first.match(/ applied  /g) ?? []).length === 4, first);
   const second = migrate();
   check("running it again applies nothing", (second.match(/already applied/g) ?? []).length === 4, second);
-  psqlFile("db/seed/ganesh-naik-office.sql", {});
+  psqlFile("db/seed/pilot.sql", {});
   check("the first office's seed loads (3 venues, 13 departments, 14 categories)",
     same([count("citizen_connect.venues"), count("citizen_connect.departments"), count("citizen_connect.categories")], [3, 13, 14]));
   // The proof runs as the app's own role, so it must be allowed to become it.
@@ -587,9 +587,9 @@ function setUp(): { uat: Tenant; imported: Tenant; other: Tenant } {
     );
   const copyLists = (id: string) =>
     psql(
-      `INSERT INTO citizen_connect.venues SELECT :'id', code, labels, active, sort_order FROM citizen_connect.venues v JOIN citizen_connect.tenants t ON t.id = v.tenant_id AND t.slug = 'ganesh-naik';
-       INSERT INTO citizen_connect.departments SELECT :'id', code, labels, sla_days, active, sort_order FROM citizen_connect.departments d JOIN citizen_connect.tenants t ON t.id = d.tenant_id AND t.slug = 'ganesh-naik';
-       INSERT INTO citizen_connect.categories SELECT :'id', code, labels, active, sort_order FROM citizen_connect.categories c JOIN citizen_connect.tenants t ON t.id = c.tenant_id AND t.slug = 'ganesh-naik';`,
+      `INSERT INTO citizen_connect.venues SELECT :'id', code, labels, active, sort_order FROM citizen_connect.venues v JOIN citizen_connect.tenants t ON t.id = v.tenant_id AND t.slug = 'pilot';
+       INSERT INTO citizen_connect.departments SELECT :'id', code, labels, sla_days, active, sort_order FROM citizen_connect.departments d JOIN citizen_connect.tenants t ON t.id = d.tenant_id AND t.slug = 'pilot';
+       INSERT INTO citizen_connect.categories SELECT :'id', code, labels, active, sort_order FROM citizen_connect.categories c JOIN citizen_connect.tenants t ON t.id = c.tenant_id AND t.slug = 'pilot';`,
       { id },
     );
   const uat = { id: office("proof-uat", "Acceptance test office", "minister", "state"), slug: "proof-uat" };

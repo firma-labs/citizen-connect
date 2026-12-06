@@ -1,16 +1,36 @@
--- The first office on the platform: Shri Ganesh Naik's, for the Janata Darbar pilot.
+-- The first office on the platform, for the pilot.
 -- Its venues, departments (with response days) and categories are the draft
 -- lists of PRD §10, copied from src/lib/reference.ts and messages/*.json on
 -- 6 December 2026. Safe to run again: existing rows are left as they are.
 --
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f db/seed/ganesh-naik-office.sql
+-- No person or office is named in this file. Who the office belongs to is
+-- data, given when the seed is run:
+--
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 \
+--     -v slug=<short-name> -v name='<name of the office>' -v office_holder='<name>' \
+--     -f db/seed/pilot.sql
+--
+-- Run with no values (local development, the proof script) it creates a
+-- placeholder office with the short name "pilot".
 --
 -- A further office (another minister, an MLA, an MP) is onboarded the same
 -- way: one row in tenants, then its own venues, departments and categories.
 
+\if :{?slug}
+\else
+  \set slug pilot
+\endif
+\if :{?name}
+\else
+  \set name 'Pilot office'
+\endif
+\if :{?office_holder}
+\else
+  \set office_holder ''
+\endif
+
 INSERT INTO citizen_connect.tenants (slug, name, office_type, level, state_code, office_holder)
-VALUES ('ganesh-naik', 'Office of the Guardian Minister and Forest Minister, Government of Maharashtra',
-        'minister', 'state', 'MH', 'Ganesh Naik')
+VALUES (:'slug', :'name', 'minister', 'state', 'MH', NULLIF(:'office_holder', ''))
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO citizen_connect.venues (tenant_id, code, labels, sort_order)
@@ -21,7 +41,7 @@ FROM citizen_connect.tenants t,
        ('TH', '{"en": "Thane", "mr": "ठाणे", "hi": "ठाणे"}'::jsonb, 2),
        ('PG', '{"en": "Palghar", "mr": "पालघर", "hi": "पालघर"}'::jsonb, 3)
      ) AS v (code, labels, sort_order)
-WHERE t.slug = 'ganesh-naik'
+WHERE t.slug = :'slug'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO citizen_connect.departments (tenant_id, code, labels, sla_days, sort_order)
@@ -42,7 +62,7 @@ FROM citizen_connect.tenants t,
        ('HLT', '{"en": "Public Health", "mr": "सार्वजनिक आरोग्य", "hi": "सार्वजनिक स्वास्थ्य"}'::jsonb, 7, 12),
        ('OTH', '{"en": "Minister''s office – other", "mr": "मंत्री कार्यालय – इतर", "hi": "मंत्री कार्यालय – अन्य"}'::jsonb, 15, 13)
      ) AS v (code, labels, sla_days, sort_order)
-WHERE t.slug = 'ganesh-naik'
+WHERE t.slug = :'slug'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO citizen_connect.categories (tenant_id, code, labels, sort_order)
@@ -64,5 +84,5 @@ FROM citizen_connect.tenants t,
        ('employment', '{"en": "Employment", "mr": "रोजगार", "hi": "रोज़गार"}'::jsonb, 13),
        ('other', '{"en": "Other", "mr": "इतर", "hi": "अन्य"}'::jsonb, 14)
      ) AS v (code, labels, sort_order)
-WHERE t.slug = 'ganesh-naik'
+WHERE t.slug = :'slug'
 ON CONFLICT DO NOTHING;

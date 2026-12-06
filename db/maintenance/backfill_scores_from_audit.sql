@@ -4,7 +4,7 @@
 -- confirmed value); every other field was accepted as read.
 -- Skips readings that already have scores, so it is safe to run again.
 --
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=ganesh-naik -f db/maintenance/backfill_scores_from_audit.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot -f db/maintenance/backfill_scores_from_audit.sql
 INSERT INTO citizen_connect.reading_field_scores
   (tenant_id, reading_id, field, ai_value, confirmed_value, confidence, outcome, reviewed_by, reviewed_at)
 SELECT a.tenant_id, r.id, f.field, f.value,

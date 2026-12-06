@@ -10,13 +10,13 @@ Each file is one `SELECT`, run with `psql`. Parameters are psql variables:
 | `prices` | For the two cost queries: a JSON list of prices, all in one currency (see below) |
 
 ```bash
-psql "$DATABASE_URL" -v tenant=ganesh-naik -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
+psql "$DATABASE_URL" -v tenant=pilot -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
 ```
 
 Prices are not stored in the database. Pass the list price in force, one entry per model and tier, in one currency:
 
 ```bash
-psql "$DATABASE_URL" -v tenant=ganesh-naik -v run=uat-1 -f db/reports/07_usage_cost_by_day.sql -v prices='[
+psql "$DATABASE_URL" -v tenant=pilot -v run=uat-1 -f db/reports/07_usage_cost_by_day.sql -v prices='[
   {"model": "anthropic:claude-opus-5", "per_mtok_in": 450, "per_mtok_out": 2250},
   {"model": "sarvam:document-parse", "per_page": 0.5},
   {"model": "sarvam:sarvam-105b", "per_mtok_in": 10, "per_mtok_out": 25}

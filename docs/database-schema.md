@@ -13,7 +13,7 @@ This is the schema only. The app still runs on JSON files (local) and Vercel Blo
 | `db/migrations/003_acceptance.sql` | Acceptance logging for PRD §9: per-field scores, acceptable marks, briefings, report views |
 | `db/migrations/004_second_engine.sql` | Only needed when two engines read the same application: the shuffle plan, Reading 2 verdicts, the blind view of both readings |
 | `db/migrate.sh` | Applies the files in order, each once, with `psql`. No ORM, no migration tool |
-| `db/seed/ganesh-naik-office.sql` | The first office with its 3 venues, 13 departments and 14 categories (generated from `src/lib/reference.ts` and `messages/*.json`) |
+| `db/seed/pilot.sql` | The first office with its 3 venues, 13 departments and 14 categories (generated from `src/lib/reference.ts` and `messages/*.json`) |
 | `db/reports/*.sql` | Ten report queries, one `SELECT` each |
 | `db/maintenance/*.sql` | Delete a test run, delete an office's records, rebuild scores for imported records |
 | `scripts/db-proof.mts` | Loads mock applications and checks the round trip and the report figures (67 checks) |
@@ -420,7 +420,7 @@ Each file in `db/reports/` is one `SELECT`, run with `psql` variables: `tenant` 
 | `10_shuffle_balance.sql` | Whether each engine is Reading 1 equally often, within typed and handwritten |
 
 ```bash
-psql "$DATABASE_URL" -v tenant=ganesh-naik -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
+psql "$DATABASE_URL" -v tenant=pilot -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
 ```
 
 **How a field is scored.** When staff verify, `record_primary_review` writes one row per field for the reading they verified: `accepted` if the confirmed value equals what the engine read, `edited` if not. It is called in the same transaction as the verifying save, because a later transfer changes the department on the record. For the other reading, `record_secondary_review` writes `matched` where it equals the confirmed value and the reviewer's verdict (`also_acceptable` or `wrong`) where it differs; it refuses to finish while a differing field has no verdict. The two summaries are not scored field by field (a second engine's wording always differs); they are judged by their acceptable mark.
@@ -430,7 +430,7 @@ psql "$DATABASE_URL" -v tenant=ganesh-naik -v run=uat-1 -v comparable_only=true 
 **Cost.** Prices are passed in, in one currency, and are stored nowhere:
 
 ```bash
-psql "$DATABASE_URL" -v tenant=ganesh-naik -f db/reports/07_usage_cost_by_day.sql -v prices='[
+psql "$DATABASE_URL" -v tenant=pilot -f db/reports/07_usage_cost_by_day.sql -v prices='[
   {"model": "anthropic:claude-opus-5", "per_mtok_in": 450, "per_mtok_out": 2250},
   {"model": "sarvam:document-parse", "per_page": 0.5},
   {"model": "sarvam:sarvam-105b", "per_mtok_in": 10, "per_mtok_out": 25}
@@ -469,7 +469,7 @@ Smaller things found on the way:
 **One test run** (PRD §9: test records are deleted when testing ends):
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=ganesh-naik -v run=uat-1 -v delete_usage=false -f db/maintenance/delete_test_run.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot -v run=uat-1 -v delete_usage=false -f db/maintenance/delete_test_run.sql
 ```
 
 One transaction: the run's briefings, its readings (scores and marks go with them), and its shuffle plan. The applications stay, with their confirmed records. Nothing to delete from object storage, because the applications still own their page images.
@@ -477,7 +477,7 @@ One transaction: the run's briefings, its readings (scores and marks go with the
 **Everything of one office:**
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=ganesh-naik-uat -v delete_usage=false -f db/maintenance/delete_tenant_data.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot-uat -v delete_usage=false -f db/maintenance/delete_tenant_data.sql
 ```
 
 One transaction, four deletes: applications (pages, audit, messages, readings, scores, marks and plans cascade), briefings, delete markers, the staff allowance. The office's row and its lists stay. The script first prints the storage keys of the page images.
@@ -542,13 +542,13 @@ Each with a recommendation. None blocks merging the schema.
 1. **Keep page and token counts after test records are deleted?** Recommended: keep. They hold no citizen data and are the cost record. The deletion scripts keep them by default and remove them with `delete_usage=true`. The Product Owner should confirm this satisfies "all test records are deleted".
 2. **The document mapping in SQL functions, or in TypeScript?** Recommended: SQL functions, as built. One copy of the mapping serves the store, the import and the tests, and each save is one round trip.
 3. **Version check with retry, or a row lock held while the change is computed?** Recommended: version check with retry, as built. It matches the Blob store's behaviour and holds no lock during slow work. Both are supported.
-4. **Test data in an office of its own, or flagged per row?** Recommended: an office of its own for the acceptance test (for example `ganesh-naik-uat`), so deleting it cannot touch live records. `run_label` separates runs within it.
+4. **Test data in an office of its own, or flagged per row?** Recommended: an office of its own for the acceptance test (for example `pilot-uat`), so deleting it cannot touch live records. `run_label` separates runs within it.
 5. **Which fields count toward extraction accuracy?** Recommended: all except the two summaries, with exact-match fields (mobile, date, language, category, department, priority) reported as the headline and free text and lists beside them. Fields empty in both the letter and the reading currently count as accepted; the Product Owner should agree to that or exclude them.
 6. **One acceptable mark per brief, or one per language?** Recommended: one, reported by the letter's language.
 7. **How is the first engine's acceptance counted when it is shown as Reading 2?** `accepted` and `edited` exist only for the reading staff verify; a Reading 2 has `matched`, `also_acceptable`, `wrong`. Report 09 uses verified readings only. The Product Owner should decide whether the PRD §9 thresholds are judged on Reading 1 figures alone.
 8. **Is a tenant an office or a person?** Recommended: an office, with the office holder as an attribute, as built. Records then stay with the office when the holder changes.
 9. **Where do staff accounts live once there is more than one office?** Today they are environment variables. Recommended: a per-office staff table before a second office is onboarded. Not built here, since nothing stores users through this layer yet.
-10. **How does a request, and the public status check, find its office?** Tokens are unique per office, not across offices. Recommended: a subdomain per office using the slug (`ganesh-naik.<domain>`), resolved to the tenant id on the server.
+10. **How does a request, and the public status check, find its office?** Tokens are unique per office, not across offices. Recommended: a subdomain per office using the slug (`pilot.<domain>`), resolved to the tenant id on the server.
 11. **Per-office AI limits and settings.** Today they are environment variables for the whole deployment. Recommended: columns on `tenants` when a second office is onboarded.
 12. **Stricter concealment of the engine.** The API layer keeps engine names out of responses. If that is not thought enough, the request-serving role can be denied the engine columns outright with column privileges, with a second role for reports. Recommended: not now; revisit if the comparison is ever run by people with database access.
 13. **Supabase's Data API.** The schema is outside `public`, so the API does not serve it. Recommended: leave `citizen_connect` out of the exposed schemas on the hosted project, and turn the Data API off if nothing else uses it.

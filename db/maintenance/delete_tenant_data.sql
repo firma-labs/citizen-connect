@@ -1,7 +1,7 @@
 -- Delete every record of one tenant (PRD §9: all test records are deleted when
 -- testing ends). The tenant row itself stays, so the office can go on.
 --
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=ganesh-naik-uat -v delete_usage=false \
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot-uat -v delete_usage=false \
 --        -f db/maintenance/delete_tenant_data.sql
 --
 -- It first prints the storage keys of the page images. Delete those from

@@ -1,7 +1,7 @@
 -- Delete one run: its readings with their scores and marks, its briefings and
 -- its shuffle plan. The applications themselves stay.
 --
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=ganesh-naik -v run=uat-1 -v delete_usage=false \
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot -v run=uat-1 -v delete_usage=false \
 --        -f db/maintenance/delete_test_run.sql
 --
 -- delete_usage=false keeps the run's page and token counts, so day-wise usage

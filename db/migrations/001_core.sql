@@ -17,7 +17,7 @@ SET search_path = citizen_connect;
 -- office's venues, departments and categories are its own rows below.
 CREATE TABLE tenants (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Short name used in addresses and reports ("ganesh-naik").
+  -- Short name used in addresses and reports ("pilot").
   slug           text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
   name           text NOT NULL,
   office_type    text NOT NULL CHECK (office_type IN ('minister', 'mla', 'mp', 'other')),
