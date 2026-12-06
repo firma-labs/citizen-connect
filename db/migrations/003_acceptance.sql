@@ -16,7 +16,7 @@ SET search_path = citizen_connect;
 -- A Minister's briefing: an AI call that belongs to no single application.
 -- Stored so it can be marked acceptable or not, and so its usage is counted.
 CREATE TABLE briefings (
-  tenant_id          uuid NOT NULL REFERENCES tenants (id),
+  workspace_id       uuid NOT NULL REFERENCES workspaces (id),
   id                 bigint GENERATED ALWAYS AS IDENTITY,
   -- One press of "Generate briefing". With two engines, two rows share it.
   request_id         uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -35,20 +35,20 @@ CREATE TABLE briefings (
   error_code         text,
   error_message      text,
   created_at         timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, id),
-  UNIQUE (tenant_id, request_id, briefing_position),
+  PRIMARY KEY (workspace_id, id),
+  UNIQUE (workspace_id, request_id, briefing_position),
   CONSTRAINT briefings_succeeded_is_complete CHECK (status <> 'succeeded' OR (text_en IS NOT NULL AND text_mr IS NOT NULL)),
   CONSTRAINT briefings_failed_says_why CHECK (status <> 'failed' OR error_message IS NOT NULL)
 );
 
-CREATE INDEX briefings_by_run ON briefings (tenant_id, run_label) WHERE run_label IS NOT NULL;
+CREATE INDEX briefings_by_run ON briefings (workspace_id, run_label) WHERE run_label IS NOT NULL;
 
 -- A briefing's usage goes in the same table as a reading's, so the day-wise
 -- total covers every AI call.
 ALTER TABLE ai_usage
   ADD COLUMN briefing_id bigint,
-  ADD FOREIGN KEY (tenant_id, briefing_id) REFERENCES briefings (tenant_id, id) ON DELETE SET NULL (briefing_id),
-  ADD UNIQUE (tenant_id, briefing_id, stage, model),
+  ADD FOREIGN KEY (workspace_id, briefing_id) REFERENCES briefings (workspace_id, id) ON DELETE SET NULL (briefing_id),
+  ADD UNIQUE (workspace_id, briefing_id, stage, model),
   ADD CONSTRAINT ai_usage_one_source CHECK (reading_id IS NULL OR briefing_id IS NULL);
 
 -- Record one briefing with its usage.
@@ -57,16 +57,16 @@ ALTER TABLE ai_usage
 --     "run_label": null, "requested_by": "...", "started_at": "...", "finished_at": "...", "duration_ms": 0,
 --     "retries": 0, "en": "...", "mr": "...", "error": { "code": "...", "message": "..." },
 --     "usage": [ { "stage": "briefer", "model": "...", "input_tokens": 0, "output_tokens": 0 } ] }
-CREATE FUNCTION record_briefing(p_tenant uuid, p_briefing jsonb) RETURNS bigint
+CREATE FUNCTION record_briefing(p_workspace uuid, p_briefing jsonb) RETURNS bigint
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
 DECLARE
   v_id bigint;
 BEGIN
-  INSERT INTO briefings (tenant_id, request_id, briefing_position, engine, briefer_id, status, run_label, requested_by,
+  INSERT INTO briefings (workspace_id, request_id, briefing_position, engine, briefer_id, status, run_label, requested_by,
                          started_at, finished_at, duration_ms, retries, text_en, text_mr, error_code, error_message)
-  VALUES (p_tenant, coalesce((p_briefing ->> 'request_id')::uuid, gen_random_uuid()),
+  VALUES (p_workspace, coalesce((p_briefing ->> 'request_id')::uuid, gen_random_uuid()),
           coalesce((p_briefing ->> 'position')::smallint, 1), p_briefing ->> 'engine', p_briefing ->> 'briefer_id',
           p_briefing ->> 'status', p_briefing ->> 'run_label', p_briefing ->> 'requested_by',
           (p_briefing ->> 'started_at')::timestamptz, (p_briefing ->> 'finished_at')::timestamptz,
@@ -74,9 +74,9 @@ BEGIN
           p_briefing ->> 'en', p_briefing ->> 'mr', p_briefing #>> '{error,code}', p_briefing #>> '{error,message}')
   RETURNING id INTO v_id;
 
-  INSERT INTO ai_usage (tenant_id, purpose, briefing_id, occurred_at, engine, run_label, stage, model, tier, calls, pages,
+  INSERT INTO ai_usage (workspace_id, purpose, briefing_id, occurred_at, engine, run_label, stage, model, tier, calls, pages,
                         input_tokens, output_tokens, cache_read_input_tokens, cache_write_input_tokens)
-  SELECT p_tenant, 'briefing', v_id, (p_briefing ->> 'started_at')::timestamptz, p_briefing ->> 'engine',
+  SELECT p_workspace, 'briefing', v_id, (p_briefing ->> 'started_at')::timestamptz, p_briefing ->> 'engine',
          p_briefing ->> 'run_label', u ->> 'stage', u ->> 'model', coalesce(u ->> 'tier', 'standard'),
          coalesce((u ->> 'calls')::integer, 1), (u ->> 'pages')::integer, (u ->> 'input_tokens')::bigint,
          (u ->> 'output_tokens')::bigint, (u ->> 'cache_read_input_tokens')::bigint,
@@ -93,7 +93,7 @@ $$;
 -- the reviewer confirmed, and the verdict. Accuracy is always computed from
 -- these rows by a query; no percentage is stored anywhere.
 CREATE TABLE reading_field_scores (
-  tenant_id        uuid NOT NULL,
+  workspace_id     uuid NOT NULL,
   reading_id       bigint NOT NULL,
   field            text NOT NULL,
   ai_value         jsonb NOT NULL,
@@ -103,8 +103,8 @@ CREATE TABLE reading_field_scores (
   outcome          text NOT NULL,
   reviewed_by      text NOT NULL,
   reviewed_at      timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, reading_id, field),
-  FOREIGN KEY (tenant_id, reading_id) REFERENCES ai_readings (tenant_id, id) ON DELETE CASCADE,
+  PRIMARY KEY (workspace_id, reading_id, field),
+  FOREIGN KEY (workspace_id, reading_id) REFERENCES ai_readings (workspace_id, id) ON DELETE CASCADE,
   -- accepted = confirmed as read; edited = the reviewer changed it.
   CONSTRAINT reading_field_scores_outcome_check CHECK (outcome IN ('accepted', 'edited'))
 );
@@ -112,26 +112,26 @@ CREATE TABLE reading_field_scores (
 -- "Acceptable / not acceptable" on a reading's case brief (summary) and on its
 -- department recommendation.
 CREATE TABLE reading_marks (
-  tenant_id    uuid NOT NULL,
+  workspace_id uuid NOT NULL,
   reading_id   bigint NOT NULL,
   item         text NOT NULL CHECK (item IN ('summary', 'recommendation')),
   acceptable   boolean NOT NULL,
   note         text,
   reviewed_by  text NOT NULL,
   reviewed_at  timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, reading_id, item),
-  FOREIGN KEY (tenant_id, reading_id) REFERENCES ai_readings (tenant_id, id) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, reading_id, item),
+  FOREIGN KEY (workspace_id, reading_id) REFERENCES ai_readings (workspace_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE briefing_marks (
-  tenant_id    uuid NOT NULL,
+  workspace_id uuid NOT NULL,
   briefing_id  bigint NOT NULL,
   acceptable   boolean NOT NULL,
   note         text,
   reviewed_by  text NOT NULL,
   reviewed_at  timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, briefing_id),
-  FOREIGN KEY (tenant_id, briefing_id) REFERENCES briefings (tenant_id, id) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, briefing_id),
+  FOREIGN KEY (workspace_id, briefing_id) REFERENCES briefings (workspace_id, id) ON DELETE CASCADE
 );
 
 -- The intake form's fields as one engine read them: the same nineteen fields,
@@ -211,7 +211,7 @@ $$;
 -- Call it in the same transaction as the save that verifies the application
 -- (a later transfer changes the department on the record). Returns the number
 -- of fields scored. Scoring again replaces the earlier scores.
-CREATE FUNCTION record_primary_review(p_tenant uuid, p_reading_id bigint, p_reviewer text, p_at timestamptz DEFAULT now())
+CREATE FUNCTION record_primary_review(p_workspace uuid, p_reading_id bigint, p_reviewer text, p_at timestamptz DEFAULT now())
 RETURNS integer
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
@@ -220,15 +220,15 @@ DECLARE
   v_rows integer;
 BEGIN
   INSERT INTO reading_field_scores AS s
-    (tenant_id, reading_id, field, ai_value, confirmed_value, confidence, outcome, reviewed_by, reviewed_at)
-  SELECT r.tenant_id, r.id, f.field, f.value, c.value, f.confidence,
+    (workspace_id, reading_id, field, ai_value, confirmed_value, confidence, outcome, reviewed_by, reviewed_at)
+  SELECT r.workspace_id, r.id, f.field, f.value, c.value, f.confidence,
          CASE WHEN f.value = c.value THEN 'accepted' ELSE 'edited' END, p_reviewer, p_at
   FROM ai_readings r
-  JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token
+  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
-  WHERE r.tenant_id = p_tenant AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
-  ON CONFLICT (tenant_id, reading_id, field) DO UPDATE
+  WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
+  ON CONFLICT (workspace_id, reading_id, field) DO UPDATE
     SET ai_value = EXCLUDED.ai_value, confirmed_value = EXCLUDED.confirmed_value, confidence = EXCLUDED.confidence,
         outcome = EXCLUDED.outcome, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
@@ -256,7 +256,7 @@ $$;
 
 -- Every score with what the report groups by.
 CREATE VIEW field_score_details WITH (security_invoker = true) AS
-SELECT s.tenant_id,
+SELECT s.workspace_id,
        r.token,
        s.reading_id,
        r.reading_position,
@@ -275,27 +275,27 @@ SELECT s.tenant_id,
        a.language,
        letter_group(a.letter_type, a.language) AS letter_group
 FROM reading_field_scores s
-JOIN ai_readings r ON r.tenant_id = s.tenant_id AND r.id = s.reading_id
-JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token;
+JOIN ai_readings r ON r.workspace_id = s.workspace_id AND r.id = s.reading_id
+JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token;
 
 -- Every acceptable mark, readings and briefings together.
 CREATE VIEW acceptance_mark_details WITH (security_invoker = true) AS
-SELECT m.tenant_id, m.item, r.engine, r.run_label, r.reading_position AS position, r.token,
+SELECT m.workspace_id, m.item, r.engine, r.run_label, r.reading_position AS position, r.token,
        a.language, letter_group(a.letter_type, a.language) AS letter_group,
        m.acceptable, m.reviewed_by, m.reviewed_at
 FROM reading_marks m
-JOIN ai_readings r ON r.tenant_id = m.tenant_id AND r.id = m.reading_id
-JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token
+JOIN ai_readings r ON r.workspace_id = m.workspace_id AND r.id = m.reading_id
+JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
 UNION ALL
-SELECT m.tenant_id, 'briefing', b.engine, b.run_label, b.briefing_position, NULL,
+SELECT m.workspace_id, 'briefing', b.engine, b.run_label, b.briefing_position, NULL,
        NULL, NULL,
        m.acceptable, m.reviewed_by, m.reviewed_at
 FROM briefing_marks m
-JOIN briefings b ON b.tenant_id = m.tenant_id AND b.id = m.briefing_id;
+JOIN briefings b ON b.workspace_id = m.workspace_id AND b.id = m.briefing_id;
 
 -- Readings finished per engine and run: how many failed, how long they took.
 CREATE VIEW ai_reading_outcomes WITH (security_invoker = true) AS
-SELECT tenant_id, run_label, engine,
+SELECT workspace_id, run_label, engine,
        count(*) AS readings,
        count(*) FILTER (WHERE status = 'succeeded') AS succeeded,
        count(*) FILTER (WHERE status = 'failed') AS failed,
@@ -304,13 +304,13 @@ SELECT tenant_id, run_label, engine,
        round(avg((reader_ms + reasoner_ms) / 1000.0) FILTER (WHERE status = 'succeeded'), 1) AS avg_seconds
 FROM ai_readings
 WHERE status IN ('succeeded', 'failed')
-GROUP BY tenant_id, run_label, engine;
+GROUP BY workspace_id, run_label, engine;
 
--- Usage per office day, engine and priced model. Days are the tenant's own
+-- Usage per office day, engine and priced model. Days are the workspace's own
 -- calendar days (India time for the pilot). Counts only: multiply by prices in
 -- the report query.
 CREATE VIEW ai_usage_daily WITH (security_invoker = true) AS
-SELECT u.tenant_id,
+SELECT u.workspace_id,
        (u.occurred_at AT TIME ZONE t.timezone)::date AS day,
        u.engine, u.purpose, u.stage, u.model, u.tier, u.run_label,
        sum(u.calls) AS calls,
@@ -320,8 +320,8 @@ SELECT u.tenant_id,
        sum(u.cache_read_input_tokens) AS cache_read_input_tokens,
        sum(u.cache_write_input_tokens) AS cache_write_input_tokens
 FROM ai_usage u
-JOIN tenants t ON t.id = u.tenant_id
-GROUP BY u.tenant_id, (u.occurred_at AT TIME ZONE t.timezone)::date, u.engine, u.purpose, u.stage, u.model, u.tier, u.run_label;
+JOIN workspaces t ON t.id = u.workspace_id
+GROUP BY u.workspace_id, (u.occurred_at AT TIME ZONE t.timezone)::date, u.engine, u.purpose, u.stage, u.model, u.tier, u.run_label;
 
 -- ---------------------------------------------------------------- access
 
@@ -329,7 +329,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON briefings, reading_field_scores, reading
 GRANT SELECT ON field_score_details, acceptance_mark_details, ai_reading_outcomes, ai_usage_daily TO citizen_connect_app;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA citizen_connect TO citizen_connect_app;
 
-CALL enable_tenant_isolation('briefings');
-CALL enable_tenant_isolation('reading_field_scores');
-CALL enable_tenant_isolation('reading_marks');
-CALL enable_tenant_isolation('briefing_marks');
+CALL enable_workspace_isolation('briefings');
+CALL enable_workspace_isolation('reading_field_scores');
+CALL enable_workspace_isolation('reading_marks');
+CALL enable_workspace_isolation('briefing_marks');

@@ -1,6 +1,6 @@
 -- Usage and cost per day and engine, readings and briefings together, failed
 -- readings included. Cost = counts × the prices passed in (one currency).
--- psql variables: tenant, prices. Every run is included; filter on run_label
+-- psql variables: workspace, prices. Every run is included; filter on run_label
 -- in ai_usage_daily for one run.
 WITH price AS (
   SELECT model, coalesce(tier, 'standard') AS tier, per_page, per_mtok_in, per_mtok_out,
@@ -25,6 +25,6 @@ SELECT u.day,
        string_agg(DISTINCT u.model || ' (' || u.tier || ')', ', ') FILTER (WHERE p.model IS NULL) AS unpriced_models
 FROM citizen_connect.ai_usage_daily u
 LEFT JOIN price p ON p.model = u.model AND p.tier = u.tier
-WHERE u.tenant_id = (SELECT id FROM citizen_connect.tenants WHERE slug = :'tenant')
+WHERE u.workspace_id = (SELECT id FROM citizen_connect.workspaces WHERE slug = :'workspace')
 GROUP BY u.day, u.engine
 ORDER BY u.day, u.engine;

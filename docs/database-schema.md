@@ -8,7 +8,7 @@ This is the schema only. The app still runs on JSON files (local) and Vercel Blo
 
 | Path | What it is |
 |---|---|
-| `db/migrations/001_core.sql` | Offices (tenants) with their venues, departments and categories; applications; pages; audit trail; messages; AI readings and usage; the app's database role and row-level security |
+| `db/migrations/001_core.sql` | Offices (workspaces) with their venues, departments and categories; applications; pages; audit trail; messages; AI readings and usage; the app's database role and row-level security |
 | `db/migrations/002_store_functions.sql` | The SQL behind the `Store` interface |
 | `db/migrations/003_acceptance.sql` | Acceptance logging for PRD §9: per-field scores, acceptable marks, briefings, report views |
 | `db/migrations/004_second_engine.sql` | Only needed when two engines read the same application: the shuffle plan, Reading 2 verdicts, the blind view of both readings |
@@ -68,9 +68,9 @@ DATABASE_URL=postgresql://... db/migrate.sh
 
 **Plain PostgreSQL.** PostgreSQL 15 or later, no extensions, no Supabase Auth, Storage, Realtime or REST. The same files run on Supabase and on RDS. Everything lives in its own schema, `citizen_connect`, so Supabase's Data API (which serves `public`) never exposes it.
 
-**A tenant is an office.** The top of the model is the office of one elected representative: a minister, an MLA or an MP, in a state or at the centre (`tenants.office_type`, `level`, `state_code`, `constituency`, `office_holder`). Each office has its own venues, its own departments with their response times, and its own categories, with names held per language. Nothing about Maharashtra, Marathi or the first office's department list is fixed in the schema.
+**A workspace is an office.** ("Workspace" is this schema's word for what multi-tenant systems call a tenant.) The top of the model is the office of one elected representative: a minister, an MLA or an MP, in a state or at the centre (`workspaces.office_type`, `level`, `state_code`, `constituency`, `office_holder`). Each office has its own venues, its own departments with their response times, and its own categories, with names held per language. Nothing about Maharashtra, Marathi or the first office's department list is fixed in the schema.
 
-**Tenant on every row.** Every tenant-owned table has `tenant_id` as the first column of its primary key, and every foreign key between them includes it (`(tenant_id, token)`, `(tenant_id, reading_id)`). A row cannot point at another office's row, a token only has to be unique within its office, and deleting one office's records is a handful of `DELETE ... WHERE tenant_id = ...` statements.
+**Workspace on every row.** Every workspace-owned table has `workspace_id` as the first column of its primary key, and every foreign key between them includes it (`(workspace_id, token)`, `(workspace_id, reading_id)`). A row cannot point at another office's row, a token only has to be unique within its office, and deleting one office's records is a handful of `DELETE ... WHERE workspace_id = ...` statements.
 
 **Document in, document out.** The app reads and writes an application as one JSON document. SQL functions (`application_doc`, `create_application_if_absent`, `save_application`) hold the only copy of the mapping between that document and the tables. The store, the import and the proof all go through them, so the callers of `Store` do not change.
 
@@ -84,14 +84,14 @@ DATABASE_URL=postgresql://... db/migrate.sh
 
 ```mermaid
 erDiagram
-  tenants ||--o{ venues : has
-  tenants ||--o{ departments : has
-  tenants ||--o{ categories : has
-  tenants ||--o{ applications : receives
-  tenants ||--o{ removed_applications : "delete markers"
-  tenants ||--o{ ai_read_allowance : "staff daily cap"
-  tenants ||--o{ briefings : generates
-  tenants ||--o{ ai_usage : "pages and tokens"
+  workspaces ||--o{ venues : has
+  workspaces ||--o{ departments : has
+  workspaces ||--o{ categories : has
+  workspaces ||--o{ applications : receives
+  workspaces ||--o{ removed_applications : "delete markers"
+  workspaces ||--o{ ai_read_allowance : "staff daily cap"
+  workspaces ||--o{ briefings : generates
+  workspaces ||--o{ ai_usage : "pages and tokens"
   venues ||--o{ applications : "captured at"
   departments ||--o{ applications : "routed to"
   categories ||--o{ applications : "sorted as"
@@ -106,7 +106,7 @@ erDiagram
   briefings ||--o{ ai_usage : used
   briefings ||--o| briefing_marks : "acceptable mark"
 
-  tenants {
+  workspaces {
     uuid id PK
     text slug UK
     text office_type
@@ -115,7 +115,7 @@ erDiagram
     text timezone
   }
   applications {
-    uuid tenant_id PK
+    uuid workspace_id PK
     text token PK
     text venue FK
     text letter_type
@@ -125,7 +125,7 @@ erDiagram
     bigint row_version
   }
   ai_readings {
-    uuid tenant_id PK
+    uuid workspace_id PK
     bigint id PK
     text token FK
     smallint reading_position
@@ -160,7 +160,7 @@ erDiagram
 
 | Table | Holds | Why it is its own table |
 |---|---|---|
-| `tenants` | One row per office | The top of the model |
+| `workspaces` | One row per office | The top of the model |
 | `venues`, `departments`, `categories` | An office's own lists, names by language, `sla_days` per department | These differ per office. Applications reference them, so an application cannot be routed to a department its office does not have |
 | `applications` | Scan state, the confirmed record, routing, deadline, closure, archive | One row per application; the confirmed record is typed columns |
 | `application_pages` | Where each page image is in object storage | The image is never in the database; the key is needed to serve and to delete it |
@@ -188,26 +188,26 @@ Views: `field_score_details`, `acceptance_mark_details`, `ai_reading_outcomes`, 
   - `application_audit.from_value` and `to_value`: an audit value can be a string, a number, a list or an object.
   - `labels` on venues, departments and categories: names by language code, so adding a language is data, not a schema change.
 
-### Tenant isolation and how the app sets the tenant
+### Workspace isolation and how the app sets the workspace
 
-The app connects as a login role that is a member of `citizen_connect_app`. That role does not own the tables and cannot bypass row-level security. Every tenant-owned table has one policy:
+The app connects as a login role that is a member of `citizen_connect_app`. That role does not own the tables and cannot bypass row-level security. Every workspace-owned table has one policy:
 
 ```sql
-CREATE POLICY tenant_isolation ON <table>
-  USING (tenant_id = citizen_connect.current_tenant())
-  WITH CHECK (tenant_id = citizen_connect.current_tenant());
+CREATE POLICY workspace_isolation ON <table>
+  USING (workspace_id = citizen_connect.current_workspace())
+  WITH CHECK (workspace_id = citizen_connect.current_workspace());
 ```
 
-`current_tenant()` reads the setting `app.tenant_id`. The app sets it at the start of every transaction, and it lasts only for that transaction, so it is safe with a transaction-mode connection pooler:
+`current_workspace()` reads the setting `app.workspace_id`. The app sets it at the start of every transaction, and it lasts only for that transaction, so it is safe with a transaction-mode connection pooler:
 
 ```sql
 BEGIN;
-SELECT set_config('app.tenant_id', $1, true);   -- $1 = the office's id
+SELECT set_config('app.workspace_id', $1, true);   -- $1 = the office's id
 -- the Store statements of this request
 COMMIT;
 ```
 
-With no tenant set the policies match nothing: the app sees zero rows and can write none. The functions also take the tenant as an argument; if the two ever disagree, the policy refuses the write. `tenants` itself has no policy and is read-only to the app, because the app must find an office by its slug before it can set the tenant. An office's lists are read-only to the app too (an administrator changes them).
+With no workspace set the policies match nothing: the app sees zero rows and can write none. The functions also take the workspace as an argument; if the two ever disagree, the policy refuses the write. `workspaces` itself has no policy and is read-only to the app, because the app must find an office by its slug before it can set the workspace. An office's lists are read-only to the app too (an administrator changes them).
 
 Row-level security is not forced on the table owner. Migrations, reports across the whole office and the deletion scripts run as the owner. On Supabase the `postgres` role bypasses row-level security, which is why the app needs its own role.
 
@@ -221,16 +221,16 @@ One thing found while testing: on the Supabase image, `GRANT citizen_connect_app
 
 ### Indexes
 
-Primary keys carry most lookups because they start with `tenant_id` and the token. The extra ones:
+Primary keys carry most lookups because they start with `workspace_id` and the token. The extra ones:
 
 | Index | For |
 |---|---|
-| `applications_newest (tenant_id, captured_at DESC, token)` | `Store.list`: the newest N of one office |
-| `application_audit_by_action (tenant_id, action, at)` | Reports by kind of event across applications |
+| `applications_newest (workspace_id, captured_at DESC, token)` | `Store.list`: the newest N of one office |
+| `application_audit_by_action (workspace_id, action, at)` | Reports by kind of event across applications |
 | `ai_readings_one_current` (unique, partial) | At most one current reading per application and position; also finds `extraction` |
-| `ai_readings_by_application (tenant_id, token, reading_position, started_at)` | An application's readings; the cascade when it is deleted |
+| `ai_readings_by_application (workspace_id, token, reading_position, started_at)` | An application's readings; the cascade when it is deleted |
 | `ai_readings_by_run`, `briefings_by_run` (partial) | Reporting on and deleting one run |
-| `ai_usage_by_day (tenant_id, occurred_at)` | Day-wise usage |
+| `ai_usage_by_day (workspace_id, occurred_at)` | Day-wise usage |
 
 There is no index by status, department or deadline yet. The app today loads the newest 200 or 2,000 documents and filters in memory, so no query would use one. Add them when the dashboard and the queue move to SQL.
 
@@ -264,7 +264,7 @@ Staff users and sessions are not in the schema. They are not stored through this
 
 ## 5. The SQL behind each `Store` method
 
-Every method runs inside the transaction shown in §3, after the tenant is set. `$1` is the tenant id throughout.
+Every method runs inside the transaction shown in §3, after the workspace is set. `$1` is the workspace id throughout.
 
 **`get(token)`**
 
@@ -275,14 +275,14 @@ SELECT citizen_connect.application_doc($1, $2);
 **`list(limit)`** uses `applications_newest`:
 
 ```sql
-SELECT citizen_connect.application_doc(a.tenant_id, a.token)
+SELECT citizen_connect.application_doc(a.workspace_id, a.token)
 FROM citizen_connect.applications a
-WHERE a.tenant_id = $1
+WHERE a.workspace_id = $1
 ORDER BY a.captured_at DESC
 LIMIT $2;
 ```
 
-**`createIfAbsent(app)`** is one statement. Inside, `INSERT ... ON CONFLICT (tenant_id, token) DO NOTHING` lets exactly one of two simultaneous calls insert; both get back what is stored.
+**`createIfAbsent(app)`** is one statement. Inside, `INSERT ... ON CONFLICT (workspace_id, token) DO NOTHING` lets exactly one of two simultaneous calls insert; both get back what is stored.
 
 ```sql
 SELECT citizen_connect.create_application_if_absent($1, $2::jsonb);
@@ -291,9 +291,9 @@ SELECT citizen_connect.create_application_if_absent($1, $2::jsonb);
 **`update(token, fn)`** reads the document with its version, applies `fn` in the app, and saves against that version:
 
 ```sql
-SELECT a.row_version, citizen_connect.application_doc(a.tenant_id, a.token)
+SELECT a.row_version, citizen_connect.application_doc(a.workspace_id, a.token)
 FROM citizen_connect.applications a
-WHERE a.tenant_id = $1 AND a.token = $2;
+WHERE a.workspace_id = $1 AND a.token = $2;
 
 -- fn(app) runs in the app; if it returns null, nothing is written
 
@@ -304,15 +304,15 @@ SELECT citizen_connect.save_application($1, $3::jsonb, $4);   -- $4 = the row_ve
 
 Inside the save, the audit trail and the message log are append-only: entries beyond those stored are inserted, and a document with fewer entries than stored is refused. The app role has no `UPDATE` or `DELETE` on those two tables at all.
 
-**`putPage(token, idx, page)`** uploads the bytes to object storage under `<tenant id>/pages/<token>/<idx>`, then records the key:
+**`putPage(token, idx, page)`** uploads the bytes to object storage under `<workspace id>/pages/<token>/<idx>`, then records the key:
 
 ```sql
 INSERT INTO citizen_connect.application_pages
-  (tenant_id, token, page_index, storage_key, content_type, byte_size, pages_version)
-SELECT a.tenant_id, a.token, $3, $4, $5, $6, a.pages_version
+  (workspace_id, token, page_index, storage_key, content_type, byte_size, pages_version)
+SELECT a.workspace_id, a.token, $3, $4, $5, $6, a.pages_version
 FROM citizen_connect.applications a
-WHERE a.tenant_id = $1 AND a.token = $2
-ON CONFLICT (tenant_id, token, page_index) DO UPDATE
+WHERE a.workspace_id = $1 AND a.token = $2
+ON CONFLICT (workspace_id, token, page_index) DO UPDATE
   SET storage_key = EXCLUDED.storage_key, content_type = EXCLUDED.content_type,
       byte_size = EXCLUDED.byte_size, pages_version = EXCLUDED.pages_version, uploaded_at = now();
 ```
@@ -322,7 +322,7 @@ ON CONFLICT (tenant_id, token, page_index) DO UPDATE
 ```sql
 SELECT storage_key, content_type
 FROM citizen_connect.application_pages
-WHERE tenant_id = $1 AND token = $2 AND page_index = $3;
+WHERE workspace_id = $1 AND token = $2 AND page_index = $3;
 ```
 
 **`remove(token, by)`** leaves the marker, deletes the application with everything under it, and returns the storage keys of its page images. The store deletes those objects after the transaction commits.
@@ -334,7 +334,7 @@ SELECT citizen_connect.remove_application($1, $2, $3);
 **`wasRemoved(token)`**
 
 ```sql
-SELECT EXISTS (SELECT FROM citizen_connect.removed_applications WHERE tenant_id = $1 AND token = $2);
+SELECT EXISTS (SELECT FROM citizen_connect.removed_applications WHERE workspace_id = $1 AND token = $2);
 ```
 
 **`takeAiRead(day, user, userLimit, totalLimit)`** takes a transaction-level advisory lock for the office and day, so one caller at a time checks and takes. It checks the overall limit first, then the person's, as today.
@@ -348,7 +348,7 @@ SELECT ok, reason, used FROM citizen_connect.take_ai_read($1, $2::date, $3, $4, 
 ```sql
 SELECT coalesce(sum(used) FILTER (WHERE user_key = $3), 0) AS "user", coalesce(sum(used), 0) AS total
 FROM citizen_connect.ai_read_allowance
-WHERE tenant_id = $1 AND day = $2::date;
+WHERE workspace_id = $1 AND day = $2::date;
 ```
 
 The staff cap is a counter, not a count of `ai_readings` rows. A second engine's reading or a batch run is recorded with `record_ai_reading`, which never touches the counter, so those readings cannot use up a staff member's allowance. Briefings take a slot, as today.
@@ -404,7 +404,7 @@ Each usage row carries its own engine, time and run label. When its reading or b
 
 ## 7. Reports
 
-Each file in `db/reports/` is one `SELECT`, run with `psql` variables: `tenant` (the office's slug), `run` (the run label, empty for none), `comparable_only`, and `prices` for the two cost queries.
+Each file in `db/reports/` is one `SELECT`, run with `psql` variables: `workspace` (the office's slug), `run` (the run label, empty for none), `comparable_only`, and `prices` for the two cost queries.
 
 | Query | Answers |
 |---|---|
@@ -420,7 +420,7 @@ Each file in `db/reports/` is one `SELECT`, run with `psql` variables: `tenant` 
 | `10_shuffle_balance.sql` | Whether each engine is Reading 1 equally often, within typed and handwritten |
 
 ```bash
-psql "$DATABASE_URL" -v tenant=pilot -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
+psql "$DATABASE_URL" -v workspace=pilot -v run=uat-1 -v comparable_only=true -f db/reports/01_field_accuracy.sql
 ```
 
 **How a field is scored.** When staff verify, `record_primary_review` writes one row per field for the reading they verified: `accepted` if the confirmed value equals what the engine read, `edited` if not. It is called in the same transaction as the verifying save, because a later transfer changes the department on the record. For the other reading, `record_secondary_review` writes `matched` where it equals the confirmed value and the reviewer's verdict (`also_acceptable` or `wrong`) where it differs; it refuses to finish while a differing field has no verdict. The two summaries are not scored field by field (a second engine's wording always differs); they are judged by their acceptable mark.
@@ -430,14 +430,14 @@ psql "$DATABASE_URL" -v tenant=pilot -v run=uat-1 -v comparable_only=true -f db/
 **Cost.** Prices are passed in, in one currency, and are stored nowhere:
 
 ```bash
-psql "$DATABASE_URL" -v tenant=pilot -f db/reports/07_usage_cost_by_day.sql -v prices='[
+psql "$DATABASE_URL" -v workspace=pilot -f db/reports/07_usage_cost_by_day.sql -v prices='[
   {"model": "anthropic:claude-opus-5", "per_mtok_in": 450, "per_mtok_out": 2250},
   {"model": "sarvam:document-parse", "per_page": 0.5},
   {"model": "sarvam:sarvam-105b", "per_mtok_in": 10, "per_mtok_out": 25}
 ]'
 ```
 
-A model with no price in the list is named in `unpriced_models` and left out of the cost, so a missing price shows instead of counting as zero. Days are the office's own calendar days (`tenants.timezone`). The figures above are examples for the mock data, not quotes.
+A model with no price in the list is named in `unpriced_models` and left out of the cost, so a missing price shows instead of counting as zero. Days are the office's own calendar days (`workspaces.timezone`). The figures above are examples for the mock data, not quotes.
 
 Day-wise cost is the required report; cost per application comes from the same rows and needed nothing extra.
 
@@ -469,7 +469,7 @@ Smaller things found on the way:
 **One test run** (PRD §9: test records are deleted when testing ends):
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot -v run=uat-1 -v delete_usage=false -f db/maintenance/delete_test_run.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v workspace=pilot -v run=uat-1 -v delete_usage=false -f db/maintenance/delete_test_run.sql
 ```
 
 One transaction: the run's briefings, its readings (scores and marks go with them), and its shuffle plan. The applications stay, with their confirmed records. Nothing to delete from object storage, because the applications still own their page images.
@@ -477,12 +477,12 @@ One transaction: the run's briefings, its readings (scores and marks go with the
 **Everything of one office:**
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=pilot-uat -v delete_usage=false -f db/maintenance/delete_tenant_data.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v workspace=pilot-uat -v delete_usage=false -f db/maintenance/delete_workspace_data.sql
 ```
 
 One transaction, four deletes: applications (pages, audit, messages, readings, scores, marks and plans cascade), briefings, delete markers, the staff allowance. The office's row and its lists stay. The script first prints the storage keys of the page images.
 
-**Object storage.** The page images must be deleted separately, or the letters themselves survive: everything under `<tenant id>/pages/`. With that key layout it is one prefix delete per office. After the switch from JSON files, the old store must be emptied too: `applications/`, `pages/`, `deleted/` and `ai-usage/` in Vercel Blob, and `.data/` on developer machines.
+**Object storage.** The page images must be deleted separately, or the letters themselves survive: everything under `<workspace id>/pages/`. With that key layout it is one prefix delete per office. After the switch from JSON files, the old store must be emptied too: `applications/`, `pages/`, `deleted/` and `ai-usage/` in Vercel Blob, and `.data/` on developer machines.
 
 **One application** (`Store.remove`) is described in §5.
 
@@ -493,7 +493,7 @@ One transaction, four deletes: applications (pages, audit, messages, readings, s
 `create_application_if_absent` is the import. For each stored JSON record:
 
 ```bash
-psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -v t="$TENANT_ID" -v doc="$(cat applications/NM-0112-ABCD2.json)" <<'SQL'
+psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -v t="$WORKSPACE_ID" -v doc="$(cat applications/NM-0112-ABCD2.json)" <<'SQL'
 SELECT citizen_connect.create_application_if_absent(:'t', :'doc') ->> 'token';
 SQL
 ```
@@ -504,7 +504,7 @@ Order of work:
 
 1. Create the office and its lists (the seed file for the first office).
 2. Import each `applications/<token>.json`.
-3. Copy each page image to `<tenant id>/pages/<token>/<idx>` and insert its `application_pages` row.
+3. Copy each page image to `<workspace id>/pages/<token>/<idx>` and insert its `application_pages` row.
 4. Insert a `removed_applications` row for each `deleted/<token>.json`.
 5. Run `db/maintenance/backfill_scores_from_audit.sql`. It rebuilds the accepted / edited scores of verified records from their `field_edited` audit entries. The proof checks that the rebuilt scores equal those recorded at verification.
 
@@ -520,7 +520,7 @@ Verified on the local Supabase container (its own PostgreSQL 17.6 image), with `
 - Nine mock applications, covering every status, a failed read that was archived, one being read, and an old-format record, saved step by step as the app saves them, read back equal. The same nine imported in one call read back equal.
 - `createIfAbsent` twice changes nothing; a save with a stale version is refused and writes nothing; shortening the audit trail is refused; the app role cannot delete audit rows.
 - The staff allowance: per-person and overall limits; twelve simultaneous requests for five slots grant exactly five; second-engine readings do not touch it.
-- Offices are kept apart: the same token in two offices; nothing visible with no tenant set; reading or writing another office's rows returns nothing or is refused; routing to a department the office does not have is refused.
+- Offices are kept apart: the same token in two offices; nothing visible with no workspace set; reading or writing another office's rows returns nothing or is refused; routing to a department the office does not have is refused.
 - All ten report queries return the figures worked out independently in the script from the description of the mock data: six test letters, two engines, a balanced shuffle, one engine failing on one letter, readings either side of midnight in India, two briefings.
 - The blind view carries no engine, model, timing or run label.
 - Deleting one application, one run, and one office: what must go is gone, other offices are untouched, and day-wise usage is unchanged until `delete_usage=true`.
@@ -546,10 +546,10 @@ Each with a recommendation. None blocks merging the schema.
 5. **Which fields count toward extraction accuracy?** Recommended: all except the two summaries, with exact-match fields (mobile, date, language, category, department, priority) reported as the headline and free text and lists beside them. Fields empty in both the letter and the reading currently count as accepted; the Product Owner should agree to that or exclude them.
 6. **One acceptable mark per brief, or one per language?** Recommended: one, reported by the letter's language.
 7. **How is the first engine's acceptance counted when it is shown as Reading 2?** `accepted` and `edited` exist only for the reading staff verify; a Reading 2 has `matched`, `also_acceptable`, `wrong`. Report 09 uses verified readings only. The Product Owner should decide whether the PRD §9 thresholds are judged on Reading 1 figures alone.
-8. **Is a tenant an office or a person?** Recommended: an office, with the office holder as an attribute, as built. Records then stay with the office when the holder changes.
+8. **Is a workspace an office or a person?** Recommended: an office, with the office holder as an attribute, as built. Records then stay with the office when the holder changes.
 9. **Where do staff accounts live once there is more than one office?** Today they are environment variables. Recommended: a per-office staff table before a second office is onboarded. Not built here, since nothing stores users through this layer yet.
-10. **How does a request, and the public status check, find its office?** Tokens are unique per office, not across offices. Recommended: a subdomain per office using the slug (`pilot.<domain>`), resolved to the tenant id on the server.
-11. **Per-office AI limits and settings.** Today they are environment variables for the whole deployment. Recommended: columns on `tenants` when a second office is onboarded.
+10. **How does a request, and the public status check, find its office?** Tokens are unique per office, not across offices. Recommended: a subdomain per office using the slug (`pilot.<domain>`), resolved to the workspace id on the server.
+11. **Per-office AI limits and settings.** Today they are environment variables for the whole deployment. Recommended: columns on `workspaces` when a second office is onboarded.
 12. **Stricter concealment of the engine.** The API layer keeps engine names out of responses. If that is not thought enough, the request-serving role can be denied the engine columns outright with column privileges, with a second role for reports. Recommended: not now; revisit if the comparison is ever run by people with database access.
 13. **Supabase's Data API.** The schema is outside `public`, so the API does not serve it. Recommended: leave `citizen_connect` out of the exposed schemas on the hosted project, and turn the Data API off if nothing else uses it.
 14. **Supabase command line tool version.** Decided: it is a development dependency pinned to 2.98.2, the version the config was tested with. Still open: moving to version 3, which needs `[inbucket]` renamed to `[local_smtp]` in `supabase/config.toml`, a re-test of the scripts, and new Docker images. Recommended: not until there is a reason to.

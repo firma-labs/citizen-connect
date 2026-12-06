@@ -3,14 +3,14 @@
 --   extraction_pct      fields accepted without correction ÷ fields reviewed (summaries left out)
 --   brief_pct           case briefs marked acceptable ÷ case briefs reviewed
 --   recommendation_pct  department recommendations marked acceptable ÷ reviewed
--- psql variables: tenant, run
+-- psql variables: workspace, run
 WITH fields AS (
   SELECT d.letter_group,
          count(DISTINCT d.token) AS applications,
          count(*) AS fields_reviewed,
          count(*) FILTER (WHERE d.outcome = 'accepted') AS fields_accepted
   FROM citizen_connect.field_score_details d
-  WHERE d.tenant_id = (SELECT id FROM citizen_connect.tenants WHERE slug = :'tenant')
+  WHERE d.workspace_id = (SELECT id FROM citizen_connect.workspaces WHERE slug = :'workspace')
     AND d.run_label IS NOT DISTINCT FROM nullif(:'run', '')
     AND d.outcome IN ('accepted', 'edited')
     AND d.field_kind <> 'generated'
@@ -22,12 +22,12 @@ WITH fields AS (
          count(*) FILTER (WHERE m.item = 'recommendation') AS recommendations_reviewed,
          count(*) FILTER (WHERE m.item = 'recommendation' AND m.acceptable) AS recommendations_acceptable
   FROM citizen_connect.acceptance_mark_details m
-  WHERE m.tenant_id = (SELECT id FROM citizen_connect.tenants WHERE slug = :'tenant')
+  WHERE m.workspace_id = (SELECT id FROM citizen_connect.workspaces WHERE slug = :'workspace')
     AND m.run_label IS NOT DISTINCT FROM nullif(:'run', '')
     AND m.item IN ('summary', 'recommendation')
     AND EXISTS (
       SELECT FROM citizen_connect.field_score_details d
-      WHERE d.tenant_id = m.tenant_id AND d.token = m.token AND d.reading_position = m.position
+      WHERE d.workspace_id = m.workspace_id AND d.token = m.token AND d.reading_position = m.position
         AND d.run_label IS NOT DISTINCT FROM m.run_label AND d.outcome IN ('accepted', 'edited'))
   GROUP BY m.letter_group
 )

@@ -1,5 +1,5 @@
 -- Values that were wrong although the engine marked them "high" confidence.
--- psql variables: tenant, run, comparable_only
+-- psql variables: workspace, run, comparable_only
 SELECT d.engine,
        d.token,
        d.reading_position,
@@ -9,7 +9,7 @@ SELECT d.engine,
        d.outcome,
        d.letter_group
 FROM citizen_connect.field_score_details d
-WHERE d.tenant_id = (SELECT id FROM citizen_connect.tenants WHERE slug = :'tenant')
+WHERE d.workspace_id = (SELECT id FROM citizen_connect.workspaces WHERE slug = :'workspace')
   AND d.run_label IS NOT DISTINCT FROM nullif(:'run', '')
   AND d.method = 'review'
   AND NOT d.correct

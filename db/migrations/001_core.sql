@@ -9,13 +9,13 @@
 CREATE SCHEMA IF NOT EXISTS citizen_connect;
 SET search_path = citizen_connect;
 
--- ---------------------------------------------------------------- tenants
+-- ---------------------------------------------------------------- workspaces
 
--- A tenant is the office of one elected representative: a minister, an MLA or
+-- A workspace is the office of one elected representative: a minister, an MLA or
 -- an MP, in a state or at the centre. It is the top of everything: every other
--- table carries tenant_id as the first column of its primary key, and an
+-- table carries workspace_id as the first column of its primary key, and an
 -- office's venues, departments and categories are its own rows below.
-CREATE TABLE tenants (
+CREATE TABLE workspaces (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Short name used in addresses and reports ("pilot").
   slug           text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
@@ -34,46 +34,46 @@ CREATE TABLE tenants (
   created_at     timestamptz NOT NULL DEFAULT now()
 );
 
--- The tenant of the current transaction, set by the app with
---   SELECT set_config('app.tenant_id', '<uuid>', true);
+-- The workspace of the current transaction, set by the app with
+--   SELECT set_config('app.workspace_id', '<uuid>', true);
 -- NULL when not set, so the row-level security policies below match nothing.
-CREATE FUNCTION current_tenant() RETURNS uuid
+CREATE FUNCTION current_workspace() RETURNS uuid
 LANGUAGE sql STABLE
-AS $$ SELECT nullif(current_setting('app.tenant_id', true), '')::uuid $$;
+AS $$ SELECT nullif(current_setting('app.workspace_id', true), '')::uuid $$;
 
 -- ---------------------------------------------------------------- an office's reference data
 
 -- Where an office holds its sessions. The code is the first part of every
 -- token issued there.
 CREATE TABLE venues (
-  tenant_id   uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   code        text NOT NULL CHECK (code ~ '^[A-Z]{2}$'),
   -- Names by language code: {"en": "...", "mr": "...", "hi": "..."}. English is required.
   labels      jsonb NOT NULL CHECK (jsonb_typeof(labels) = 'object' AND labels ? 'en'),
   active      boolean NOT NULL DEFAULT true,
   sort_order  integer NOT NULL DEFAULT 0,
-  PRIMARY KEY (tenant_id, code)
+  PRIMARY KEY (workspace_id, code)
 );
 
 -- The departments an office routes to, each with its response time in days.
 CREATE TABLE departments (
-  tenant_id   uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   code        text NOT NULL CHECK (code ~ '^[A-Z][A-Z0-9_]{1,15}$'),
   labels      jsonb NOT NULL CHECK (jsonb_typeof(labels) = 'object' AND labels ? 'en'),
   sla_days    integer NOT NULL CHECK (sla_days BETWEEN 1 AND 365),
   active      boolean NOT NULL DEFAULT true,
   sort_order  integer NOT NULL DEFAULT 0,
-  PRIMARY KEY (tenant_id, code)
+  PRIMARY KEY (workspace_id, code)
 );
 
 -- The subjects an office sorts applications into.
 CREATE TABLE categories (
-  tenant_id   uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   code        text NOT NULL CHECK (code ~ '^[a-z][a-z0-9_]{1,39}$'),
   labels      jsonb NOT NULL CHECK (jsonb_typeof(labels) = 'object' AND labels ? 'en'),
   active      boolean NOT NULL DEFAULT true,
   sort_order  integer NOT NULL DEFAULT 0,
-  PRIMARY KEY (tenant_id, code)
+  PRIMARY KEY (workspace_id, code)
 );
 
 -- ---------------------------------------------------------------- applications
@@ -82,7 +82,7 @@ CREATE TABLE categories (
 -- (what staff verified), routing, deadline and closure. What each AI engine
 -- read is in ai_readings; the history is in application_audit.
 CREATE TABLE applications (
-  tenant_id        uuid NOT NULL REFERENCES tenants (id),
+  workspace_id     uuid NOT NULL REFERENCES workspaces (id),
   token            text NOT NULL CHECK (token ~ '^[A-Z]{2}-[0-9]{4}-[2-9A-HJKMNP-TV-Z]{5}$'),
   venue            text NOT NULL,
   -- Typed or handwritten. Set on test applications (PRD §9 reports
@@ -150,11 +150,11 @@ CREATE TABLE applications (
   -- Bumped on every save; a save that names a stale version is refused.
   row_version  bigint NOT NULL DEFAULT 1,
 
-  PRIMARY KEY (tenant_id, token),
+  PRIMARY KEY (workspace_id, token),
   -- An application can only name its own office's venue, category and department.
-  FOREIGN KEY (tenant_id, venue) REFERENCES venues (tenant_id, code),
-  FOREIGN KEY (tenant_id, category) REFERENCES categories (tenant_id, code),
-  FOREIGN KEY (tenant_id, department) REFERENCES departments (tenant_id, code),
+  FOREIGN KEY (workspace_id, venue) REFERENCES venues (workspace_id, code),
+  FOREIGN KEY (workspace_id, category) REFERENCES categories (workspace_id, code),
+  FOREIGN KEY (workspace_id, department) REFERENCES departments (workspace_id, code),
 
   CONSTRAINT applications_verified_all_or_nothing CHECK (
     (verified_at IS NULL
@@ -173,15 +173,15 @@ CREATE TABLE applications (
   )
 );
 
--- Store.list(): the newest applications of one tenant.
-CREATE INDEX applications_newest ON applications (tenant_id, captured_at DESC, token);
+-- Store.list(): the newest applications of one workspace.
+CREATE INDEX applications_newest ON applications (workspace_id, captured_at DESC, token);
 
 -- ---------------------------------------------------------------- pages
 
 -- Where each page image lives in object storage. The image itself is never in
 -- the database.
 CREATE TABLE application_pages (
-  tenant_id      uuid NOT NULL,
+  workspace_id   uuid NOT NULL,
   token          text NOT NULL,
   page_index     integer NOT NULL CHECK (page_index BETWEEN 0 AND 39),
   storage_key    text NOT NULL,
@@ -190,9 +190,9 @@ CREATE TABLE application_pages (
   -- The scan this image belongs to (applications.pages_version when it was uploaded).
   pages_version  integer NOT NULL,
   uploaded_at    timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, token, page_index),
-  UNIQUE (tenant_id, storage_key),
-  FOREIGN KEY (tenant_id, token) REFERENCES applications (tenant_id, token) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, token, page_index),
+  UNIQUE (workspace_id, storage_key),
+  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- audit trail
@@ -201,7 +201,7 @@ CREATE TABLE application_pages (
 -- only: the app role may insert and read, never update or delete (rows go only
 -- when their application is deleted).
 CREATE TABLE application_audit (
-  tenant_id   uuid NOT NULL,
+  workspace_id uuid NOT NULL,
   token       text NOT NULL,
   seq         integer NOT NULL CHECK (seq >= 1),
   at          timestamptz NOT NULL,
@@ -211,19 +211,19 @@ CREATE TABLE application_audit (
   -- SQL NULL = the entry has no such key; JSON null = the key is there and is null.
   from_value  jsonb,
   to_value    jsonb,
-  PRIMARY KEY (tenant_id, token, seq),
-  FOREIGN KEY (tenant_id, token) REFERENCES applications (tenant_id, token) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, token, seq),
+  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
 );
 
 -- Reports across applications by kind of event (field edits, status changes).
-CREATE INDEX application_audit_by_action ON application_audit (tenant_id, action, at);
+CREATE INDEX application_audit_by_action ON application_audit (workspace_id, action, at);
 
 -- ---------------------------------------------------------------- messages to the citizen
 
 -- The record's `sms` list. The channel is WhatsApp now; rows saved before the
 -- switch have no channel and were SMS.
 CREATE TABLE application_messages (
-  tenant_id  uuid NOT NULL,
+  workspace_id uuid NOT NULL,
   token      text NOT NULL,
   seq        integer NOT NULL CHECK (seq >= 1),
   channel    text CHECK (channel IN ('whatsapp', 'sms')),
@@ -234,8 +234,8 @@ CREATE TABLE application_messages (
   status     text NOT NULL CHECK (status IN ('sent', 'logged', 'failed', 'skipped')),
   detail     text,
   sent_at    timestamptz NOT NULL,
-  PRIMARY KEY (tenant_id, token, seq),
-  FOREIGN KEY (tenant_id, token) REFERENCES applications (tenant_id, token) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, token, seq),
+  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- permanent deletes
@@ -243,11 +243,11 @@ CREATE TABLE application_messages (
 -- Marker left by a permanent delete, so a phone that still holds the scan
 -- cannot upload it again.
 CREATE TABLE removed_applications (
-  tenant_id   uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   token       text NOT NULL,
   removed_at  timestamptz NOT NULL DEFAULT now(),
   removed_by  text NOT NULL,
-  PRIMARY KEY (tenant_id, token)
+  PRIMARY KEY (workspace_id, token)
 );
 
 -- ---------------------------------------------------------------- staff AI allowance
@@ -257,11 +257,11 @@ CREATE TABLE removed_applications (
 -- reading starts, briefings take one too, and readings that are not a staff
 -- member's (a second engine, a batch run) never touch it.
 CREATE TABLE ai_read_allowance (
-  tenant_id  uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   day        date NOT NULL,
   user_key   text NOT NULL,
   used       integer NOT NULL CHECK (used >= 0),
-  PRIMARY KEY (tenant_id, day, user_key)
+  PRIMARY KEY (workspace_id, day, user_key)
 );
 
 -- ---------------------------------------------------------------- AI readings
@@ -269,7 +269,7 @@ CREATE TABLE ai_read_allowance (
 -- One row per reading of an application by one engine, failed readings
 -- included. Today's `extraction` is the current reading at the lowest position.
 CREATE TABLE ai_readings (
-  tenant_id         uuid NOT NULL,
+  workspace_id      uuid NOT NULL,
   id                bigint GENERATED ALWAYS AS IDENTITY,
   token             text NOT NULL,
   -- 1 = the reading staff verify; 2 and up = further engines shown beside it.
@@ -303,17 +303,17 @@ CREATE TABLE ai_readings (
   error_message     text,
   created_at        timestamptz NOT NULL DEFAULT now(),
 
-  PRIMARY KEY (tenant_id, id),
-  FOREIGN KEY (tenant_id, token) REFERENCES applications (tenant_id, token) ON DELETE CASCADE,
+  PRIMARY KEY (workspace_id, id),
+  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE,
   CONSTRAINT ai_readings_succeeded_is_complete CHECK (
     status <> 'succeeded' OR (reader_output IS NOT NULL AND reasoner_output IS NOT NULL AND finished_at IS NOT NULL)),
   CONSTRAINT ai_readings_failed_says_why CHECK (status <> 'failed' OR error_message IS NOT NULL),
   CONSTRAINT ai_readings_current_succeeded CHECK (NOT is_current OR status = 'succeeded')
 );
 
-CREATE UNIQUE INDEX ai_readings_one_current ON ai_readings (tenant_id, token, reading_position) WHERE is_current;
-CREATE INDEX ai_readings_by_application ON ai_readings (tenant_id, token, reading_position, started_at);
-CREATE INDEX ai_readings_by_run ON ai_readings (tenant_id, run_label) WHERE run_label IS NOT NULL;
+CREATE UNIQUE INDEX ai_readings_one_current ON ai_readings (workspace_id, token, reading_position) WHERE is_current;
+CREATE INDEX ai_readings_by_application ON ai_readings (workspace_id, token, reading_position, started_at);
+CREATE INDEX ai_readings_by_run ON ai_readings (workspace_id, run_label) WHERE run_label IS NOT NULL;
 
 -- ---------------------------------------------------------------- AI usage
 
@@ -327,7 +327,7 @@ CREATE INDEX ai_readings_by_run ON ai_readings (tenant_id, run_label) WHERE run_
 -- citizen's application) detaches the row instead of deleting it, so day-wise
 -- totals stay complete. A detached row holds no citizen data.
 CREATE TABLE ai_usage (
-  tenant_id    uuid NOT NULL REFERENCES tenants (id),
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
   id           bigint GENERATED ALWAYS AS IDENTITY,
   purpose      text NOT NULL CHECK (purpose IN ('reading', 'briefing')),
   reading_id   bigint,
@@ -350,12 +350,12 @@ CREATE TABLE ai_usage (
   cache_read_input_tokens   bigint CHECK (cache_read_input_tokens >= 0),
   cache_write_input_tokens  bigint CHECK (cache_write_input_tokens >= 0),
 
-  PRIMARY KEY (tenant_id, id),
-  FOREIGN KEY (tenant_id, reading_id) REFERENCES ai_readings (tenant_id, id) ON DELETE SET NULL (reading_id),
-  UNIQUE (tenant_id, reading_id, stage, model)
+  PRIMARY KEY (workspace_id, id),
+  FOREIGN KEY (workspace_id, reading_id) REFERENCES ai_readings (workspace_id, id) ON DELETE SET NULL (reading_id),
+  UNIQUE (workspace_id, reading_id, stage, model)
 );
 
-CREATE INDEX ai_usage_by_day ON ai_usage (tenant_id, occurred_at);
+CREATE INDEX ai_usage_by_day ON ai_usage (workspace_id, occurred_at);
 
 -- ---------------------------------------------------------------- access
 
@@ -373,8 +373,8 @@ $$;
 GRANT USAGE ON SCHEMA citizen_connect TO citizen_connect_app;
 
 -- The list of offices is not secret, and the app must find an office by its
--- slug before it can set the tenant. Read only.
-GRANT SELECT ON tenants TO citizen_connect_app;
+-- slug before it can set the workspace. Read only.
+GRANT SELECT ON workspaces TO citizen_connect_app;
 -- An office's lists are changed by an administrator, not by the app's day-to-day role.
 GRANT SELECT ON venues, departments, categories TO citizen_connect_app;
 GRANT SELECT, INSERT, UPDATE, DELETE
@@ -383,28 +383,28 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 -- Append only.
 GRANT SELECT, INSERT ON application_audit, application_messages TO citizen_connect_app;
 
--- Row-level security: a session sees and writes only the rows of the tenant it
+-- Row-level security: a session sees and writes only the rows of the workspace it
 -- set for the transaction. Applies to citizen_connect_app; the owner of the
 -- tables (migrations, reports, deletion) is not restricted.
-CREATE PROCEDURE enable_tenant_isolation(p_table regclass)
+CREATE PROCEDURE enable_workspace_isolation(p_table regclass)
 LANGUAGE plpgsql
 AS $$
 BEGIN
   EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', p_table);
   EXECUTE format(
-    'CREATE POLICY tenant_isolation ON %s USING (tenant_id = citizen_connect.current_tenant()) '
-    'WITH CHECK (tenant_id = citizen_connect.current_tenant())', p_table);
+    'CREATE POLICY workspace_isolation ON %s USING (workspace_id = citizen_connect.current_workspace()) '
+    'WITH CHECK (workspace_id = citizen_connect.current_workspace())', p_table);
 END
 $$;
 
-CALL enable_tenant_isolation('venues');
-CALL enable_tenant_isolation('departments');
-CALL enable_tenant_isolation('categories');
-CALL enable_tenant_isolation('applications');
-CALL enable_tenant_isolation('application_pages');
-CALL enable_tenant_isolation('application_audit');
-CALL enable_tenant_isolation('application_messages');
-CALL enable_tenant_isolation('removed_applications');
-CALL enable_tenant_isolation('ai_read_allowance');
-CALL enable_tenant_isolation('ai_readings');
-CALL enable_tenant_isolation('ai_usage');
+CALL enable_workspace_isolation('venues');
+CALL enable_workspace_isolation('departments');
+CALL enable_workspace_isolation('categories');
+CALL enable_workspace_isolation('applications');
+CALL enable_workspace_isolation('application_pages');
+CALL enable_workspace_isolation('application_audit');
+CALL enable_workspace_isolation('application_messages');
+CALL enable_workspace_isolation('removed_applications');
+CALL enable_workspace_isolation('ai_read_allowance');
+CALL enable_workspace_isolation('ai_readings');
+CALL enable_workspace_isolation('ai_usage');

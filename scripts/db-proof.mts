@@ -88,8 +88,8 @@ function errorOf(sql: string, vars: Vars = {}): string | null {
   }
 }
 
-/** Prefix that makes a statement run as the app does: its own role, one tenant. */
-const asApp = (tenantId: string) => `SET ROLE citizen_connect_app; SET app.tenant_id = '${tenantId}';\n`;
+/** Prefix that makes a statement run as the app does: its own role, one workspace. */
+const asApp = (workspaceId: string) => `SET ROLE citizen_connect_app; SET app.workspace_id = '${workspaceId}';\n`;
 
 // ---------------------------------------------------------------- checks
 
@@ -492,64 +492,64 @@ function sendMessage(a: Application, at: string) {
 
 // ---------------------------------------------------------------- the SQL behind the Store
 
-interface Tenant {
+interface Workspace {
   id: string;
   slug: string;
 }
 
 const store = {
-  get: (t: Tenant, token: string) =>
+  get: (t: Workspace, token: string) =>
     json<Application | null>(`${asApp(t.id)}SELECT coalesce(citizen_connect.application_doc(:'t', :'token'), 'null'::jsonb);`, { t: t.id, token }),
-  createIfAbsent: (t: Tenant, doc: Application) =>
+  createIfAbsent: (t: Workspace, doc: Application) =>
     json<Application>(`${asApp(t.id)}SELECT citizen_connect.create_application_if_absent(:'t', :'doc');`, { t: t.id, doc: JSON.stringify(doc) }),
-  version: (t: Tenant, token: string) =>
-    Number(psql(`${asApp(t.id)}SELECT row_version FROM citizen_connect.applications WHERE tenant_id = :'t' AND token = :'token';`, { t: t.id, token })),
+  version: (t: Workspace, token: string) =>
+    Number(psql(`${asApp(t.id)}SELECT row_version FROM citizen_connect.applications WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token })),
   /** Save against the version read. Returns the new version, or null when someone else saved first. */
-  save(t: Tenant, doc: Application, expected: number): number | null {
+  save(t: Workspace, doc: Application, expected: number): number | null {
     const out = psql(`${asApp(t.id)}SELECT citizen_connect.save_application(:'t', :'doc', :expected);`, { t: t.id, doc: JSON.stringify(doc), expected });
     return out === "" ? null : Number(out);
   },
   /** Store.update as the app would run it: read, change, save against the version read. */
-  update(t: Tenant, doc: Application, at: string) {
+  update(t: Workspace, doc: Application, at: string) {
     doc.updated_at = at;
     const saved = this.save(t, doc, this.version(t, doc.token));
     if (saved === null) throw new Error(`save of ${doc.token} was refused`);
   },
-  putPage: (t: Tenant, token: string, idx: number, bytes: number) =>
+  putPage: (t: Workspace, token: string, idx: number, bytes: number) =>
     psql(
       `${asApp(t.id)}
-       INSERT INTO citizen_connect.application_pages (tenant_id, token, page_index, storage_key, content_type, byte_size, pages_version)
-       SELECT a.tenant_id, a.token, :idx, :'key', 'image/jpeg', :bytes, a.pages_version
-       FROM citizen_connect.applications a WHERE a.tenant_id = :'t' AND a.token = :'token'
-       ON CONFLICT (tenant_id, token, page_index) DO UPDATE
+       INSERT INTO citizen_connect.application_pages (workspace_id, token, page_index, storage_key, content_type, byte_size, pages_version)
+       SELECT a.workspace_id, a.token, :idx, :'key', 'image/jpeg', :bytes, a.pages_version
+       FROM citizen_connect.applications a WHERE a.workspace_id = :'t' AND a.token = :'token'
+       ON CONFLICT (workspace_id, token, page_index) DO UPDATE
          SET storage_key = EXCLUDED.storage_key, content_type = EXCLUDED.content_type, byte_size = EXCLUDED.byte_size,
              pages_version = EXCLUDED.pages_version, uploaded_at = now();`,
       { t: t.id, token, idx, bytes, key: `${t.id}/pages/${token}/${idx}` },
     ),
-  recordReading: (t: Tenant, token: string, r: Record<string, unknown>) =>
+  recordReading: (t: Workspace, token: string, r: Record<string, unknown>) =>
     Number(psql(`${asApp(t.id)}SELECT citizen_connect.record_ai_reading(:'t', :'token', :'r');`, { t: t.id, token, r: JSON.stringify(r) })),
-  takeAiRead: (t: Tenant, day: string, user: string, userLimit: number, totalLimit: number) =>
+  takeAiRead: (t: Workspace, day: string, user: string, userLimit: number, totalLimit: number) =>
     json<{ ok: boolean; reason: string | null; used: number | null }>(
       `${asApp(t.id)}SELECT to_jsonb(r) FROM citizen_connect.take_ai_read(:'t', :'day', :'user', :ul, :tl) r;`,
       { t: t.id, day, user, ul: userLimit, tl: totalLimit },
     ),
-  aiReadsOn: (t: Tenant, day: string, user: string) =>
+  aiReadsOn: (t: Workspace, day: string, user: string) =>
     json<{ user: number; total: number }>(
       `${asApp(t.id)}
        SELECT jsonb_build_object('user', coalesce(sum(used) FILTER (WHERE user_key = :'user'), 0), 'total', coalesce(sum(used), 0))
-       FROM citizen_connect.ai_read_allowance WHERE tenant_id = :'t' AND day = :'day';`,
+       FROM citizen_connect.ai_read_allowance WHERE workspace_id = :'t' AND day = :'day';`,
       { t: t.id, day, user },
     ),
-  remove: (t: Tenant, token: string, by: string) =>
+  remove: (t: Workspace, token: string, by: string) =>
     psql(`${asApp(t.id)}SELECT citizen_connect.remove_application(:'t', :'token', :'by');`, { t: t.id, token, by }).split("\n").filter(Boolean),
-  wasRemoved: (t: Tenant, token: string) =>
-    psql(`${asApp(t.id)}SELECT EXISTS (SELECT FROM citizen_connect.removed_applications WHERE tenant_id = :'t' AND token = :'token');`, { t: t.id, token }) === "t",
-  list: (t: Tenant, limit: number) =>
+  wasRemoved: (t: Workspace, token: string) =>
+    psql(`${asApp(t.id)}SELECT EXISTS (SELECT FROM citizen_connect.removed_applications WHERE workspace_id = :'t' AND token = :'token');`, { t: t.id, token }) === "t",
+  list: (t: Workspace, limit: number) =>
     json<Application[]>(
       `${asApp(t.id)}
        SELECT coalesce(jsonb_agg(doc ORDER BY captured_at DESC), '[]'::jsonb)
-       FROM (SELECT a.captured_at, citizen_connect.application_doc(a.tenant_id, a.token) AS doc
-             FROM citizen_connect.applications a WHERE a.tenant_id = :'t'
+       FROM (SELECT a.captured_at, citizen_connect.application_doc(a.workspace_id, a.token) AS doc
+             FROM citizen_connect.applications a WHERE a.workspace_id = :'t'
              ORDER BY a.captured_at DESC LIMIT :limit) q;`,
       { t: t.id, limit },
     ),
@@ -559,7 +559,7 @@ const count = (sql: string, vars: Vars = {}) => Number(psql(`SELECT count(*) FRO
 
 // ---------------------------------------------------------------- set up
 
-function setUp(): { uat: Tenant; imported: Tenant; other: Tenant } {
+function setUp(): { uat: Workspace; imported: Workspace; other: Workspace } {
   console.log(`\nServer: ${new URL(SERVER_URL).host}   scratch database: ${SCRATCH}`);
   console.log(`PostgreSQL ${psql("SHOW server_version;", {}, SERVER_URL)}\n`);
   psql(`CREATE DATABASE ${SCRATCH};`, {}, SERVER_URL);
@@ -582,14 +582,14 @@ function setUp(): { uat: Tenant; imported: Tenant; other: Tenant } {
   // existing JSON is imported, and an unrelated office with lists of its own.
   const office = (slug: string, name: string, type: string, level: string) =>
     psql(
-      `INSERT INTO citizen_connect.tenants (slug, name, office_type, level, state_code) VALUES (:'slug', :'name', :'type', :'level', 'MH') RETURNING id;`,
+      `INSERT INTO citizen_connect.workspaces (slug, name, office_type, level, state_code) VALUES (:'slug', :'name', :'type', :'level', 'MH') RETURNING id;`,
       { slug, name, type, level },
     );
   const copyLists = (id: string) =>
     psql(
-      `INSERT INTO citizen_connect.venues SELECT :'id', code, labels, active, sort_order FROM citizen_connect.venues v JOIN citizen_connect.tenants t ON t.id = v.tenant_id AND t.slug = 'pilot';
-       INSERT INTO citizen_connect.departments SELECT :'id', code, labels, sla_days, active, sort_order FROM citizen_connect.departments d JOIN citizen_connect.tenants t ON t.id = d.tenant_id AND t.slug = 'pilot';
-       INSERT INTO citizen_connect.categories SELECT :'id', code, labels, active, sort_order FROM citizen_connect.categories c JOIN citizen_connect.tenants t ON t.id = c.tenant_id AND t.slug = 'pilot';`,
+      `INSERT INTO citizen_connect.venues SELECT :'id', code, labels, active, sort_order FROM citizen_connect.venues v JOIN citizen_connect.workspaces t ON t.id = v.workspace_id AND t.slug = 'pilot';
+       INSERT INTO citizen_connect.departments SELECT :'id', code, labels, sla_days, active, sort_order FROM citizen_connect.departments d JOIN citizen_connect.workspaces t ON t.id = d.workspace_id AND t.slug = 'pilot';
+       INSERT INTO citizen_connect.categories SELECT :'id', code, labels, active, sort_order FROM citizen_connect.categories c JOIN citizen_connect.workspaces t ON t.id = c.workspace_id AND t.slug = 'pilot';`,
       { id },
     );
   const uat = { id: office("proof-uat", "Acceptance test office", "minister", "state"), slug: "proof-uat" };
@@ -598,9 +598,9 @@ function setUp(): { uat: Tenant; imported: Tenant; other: Tenant } {
   copyLists(uat.id);
   copyLists(imported.id);
   psql(
-    `INSERT INTO citizen_connect.venues (tenant_id, code, labels) VALUES (:'id', 'PG', '{"en": "Constituency office"}');
-     INSERT INTO citizen_connect.departments (tenant_id, code, labels, sla_days) VALUES (:'id', 'RLY', '{"en": "Railways"}', 30);
-     INSERT INTO citizen_connect.categories (tenant_id, code, labels) VALUES (:'id', 'rail_services', '{"en": "Rail services"}');`,
+    `INSERT INTO citizen_connect.venues (workspace_id, code, labels) VALUES (:'id', 'PG', '{"en": "Constituency office"}');
+     INSERT INTO citizen_connect.departments (workspace_id, code, labels, sla_days) VALUES (:'id', 'RLY', '{"en": "Railways"}', 30);
+     INSERT INTO citizen_connect.categories (workspace_id, code, labels) VALUES (:'id', 'rail_services', '{"en": "Rail services"}');`,
     { id: other.id },
   );
   return { uat, imported, other };
@@ -616,13 +616,13 @@ interface Loaded {
   secondaryId: number | null;
 }
 
-function loadCase(t: Tenant, c: Case): Loaded {
+function loadCase(t: Workspace, c: Case): Loaded {
   const { letter } = c;
   const doc = newApplication(letter);
   const created = store.createIfAbsent(t, doc);
   if (!same(created, canonical(doc))) throw new Error(`create ${letter.token}: ${firstDiff(canonical(doc), created)}`);
   // Typed or handwritten is a label on test applications; it is not part of the document.
-  psql(`${asApp(t.id)}UPDATE citizen_connect.applications SET letter_type = :'lt' WHERE tenant_id = :'t' AND token = :'token';`, { t: t.id, token: letter.token, lt: letter.letterType });
+  psql(`${asApp(t.id)}UPDATE citizen_connect.applications SET letter_type = :'lt' WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token: letter.token, lt: letter.letterType });
 
   // Pages arrive one by one (PUT /api/applications/[token]/pages/[idx]).
   for (let i = 0; i < letter.pages; i++) {
@@ -678,9 +678,9 @@ function loadCase(t: Tenant, c: Case): Loaded {
   doc.status = "read";
   doc.extraction = extraction;
   doc.audit.push({ at: readAt, by: "system", action: "ai_read" });
-  const before = count("citizen_connect.ai_readings WHERE tenant_id = :'t' AND token = :'token'", { t: t.id, token: letter.token });
+  const before = count("citizen_connect.ai_readings WHERE workspace_id = :'t' AND token = :'token'", { t: t.id, token: letter.token });
   store.update(t, doc, readAt);
-  const after = count("citizen_connect.ai_readings WHERE tenant_id = :'t' AND token = :'token'", { t: t.id, token: letter.token });
+  const after = count("citizen_connect.ai_readings WHERE workspace_id = :'t' AND token = :'token'", { t: t.id, token: letter.token });
   if (before !== after) throw new Error(`${letter.token}: saving the document added a reading that was already recorded`);
 
   // Staff verify the shown reading; the review of both readings is recorded in the same step.
@@ -692,9 +692,9 @@ function loadCase(t: Tenant, c: Case): Loaded {
   psql(`${asApp(t.id)}SELECT citizen_connect.record_primary_review(:'t', :id, :'by', :'at');`, { t: t.id, id: primaryId, by: REVIEWER, at: verifiedAt });
   const mark = (id: number, item: string, ok: boolean) =>
     psql(
-      `${asApp(t.id)}INSERT INTO citizen_connect.reading_marks (tenant_id, reading_id, item, acceptable, reviewed_by, reviewed_at)
+      `${asApp(t.id)}INSERT INTO citizen_connect.reading_marks (workspace_id, reading_id, item, acceptable, reviewed_by, reviewed_at)
        VALUES (:'t', :id, :'item', :ok, :'by', :'at')
-       ON CONFLICT (tenant_id, reading_id, item) DO UPDATE SET acceptable = EXCLUDED.acceptable, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at;`,
+       ON CONFLICT (workspace_id, reading_id, item) DO UPDATE SET acceptable = EXCLUDED.acceptable, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at;`,
       { t: t.id, id, item, ok, by: REVIEWER, at: verifiedAt },
     );
   mark(primaryId, "summary", c.primary.marks[0]);
@@ -741,7 +741,7 @@ function loadCase(t: Tenant, c: Case): Loaded {
 }
 
 /** Applications outside the comparison: a failed read that was archived, one being read, and an old record. */
-function loadOthers(t: Tenant): Application[] {
+function loadOthers(t: Workspace): Application[] {
   const failed: Application = {
     ...newApplication({ token: "TH-0212-FAXD8", venue: "TH", letterType: "typed", pages: 1, capturedAt: "2026-12-02T06:50:00.000Z", truth: CASES[0].letter.truth }),
     pages_received: [0], pages_version: 0, status: "read_failed", read_started_at: "2026-12-02T07:00:00.000Z",
@@ -861,11 +861,11 @@ function main() {
     const back = store.createIfAbsent(imported, doc);
     check(`${doc.token}  imports and reads back equal`, same(canonical(doc), back), firstDiff(canonical(doc), back));
   }
-  psqlFile("db/maintenance/backfill_scores_from_audit.sql", { tenant: imported.slug });
+  psqlFile("db/maintenance/backfill_scores_from_audit.sql", { workspace: imported.slug });
   const backfilled = json<{ engine: string; outcome: string; n: number }[]>(
     `SELECT coalesce(jsonb_agg(to_jsonb(q)), '[]'::jsonb) FROM (
        SELECT engine, outcome, count(*) AS n FROM citizen_connect.field_score_details
-       WHERE tenant_id = :'t' GROUP BY 1, 2 ORDER BY 1, 2) q;`,
+       WHERE workspace_id = :'t' GROUP BY 1, 2 ORDER BY 1, 2) q;`,
     { t: imported.id },
   );
   const scores = expectedScores();
@@ -885,7 +885,7 @@ function main() {
   check("a save that names a stale version is refused and writes nothing", stale === null && store.version(uat, first.token) === v && same(store.get(uat, first.token), canonical(first)));
   const shorter = errorOf(`${asApp(uat.id)}SELECT citizen_connect.save_application(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...first, audit: first.audit.slice(0, 2) }) });
   check("a save that would shorten the audit trail is rejected", !!shorter && shorter.includes("append-only"), shorter ?? "no error");
-  const tamper = errorOf(`${asApp(uat.id)}DELETE FROM citizen_connect.application_audit WHERE tenant_id = :'t';`, { t: uat.id });
+  const tamper = errorOf(`${asApp(uat.id)}DELETE FROM citizen_connect.application_audit WHERE workspace_id = :'t';`, { t: uat.id });
   check("the app role cannot delete or change audit rows", !!tamper && tamper.includes("permission denied"), tamper ?? "no error");
 
   // A reading saved through the document alone (the app as it is today), then a rescan.
@@ -897,14 +897,14 @@ function main() {
   store.update(uat, plain, "2026-12-02T10:01:00.000Z");
   const viaDoc = json<{ engine: string; status: string; is_current: boolean; reading_position: number }[]>(
     `SELECT jsonb_agg(jsonb_build_object('engine', engine, 'status', status, 'is_current', is_current, 'reading_position', reading_position))
-     FROM citizen_connect.ai_readings WHERE tenant_id = :'t' AND token = 'TH-0212-STR29';`, { t: uat.id });
+     FROM citizen_connect.ai_readings WHERE workspace_id = :'t' AND token = 'TH-0212-STR29';`, { t: uat.id });
   check("an extraction saved through the document becomes a reading row (position 1, current)",
     same(viaDoc, [{ engine: "mock", status: "succeeded", is_current: true, reading_position: 1 }]) && same(store.get(uat, plain.token), canonical(plain)));
   plain.audit.push({ at: "2026-12-02T10:05:00.000Z", by: STAFF, action: "rescan", from: 1, to: 2 });
   Object.assign(plain, { page_count: 2, pages_received: [], pages_version: 1, status: "captured", extraction: null, read_error: null, read_started_at: null });
   store.update(uat, plain, "2026-12-02T10:05:00.000Z");
   check("a rescan clears the extraction and keeps the old reading as history",
-    same(store.get(uat, plain.token), canonical(plain)) && count("citizen_connect.ai_readings WHERE tenant_id = :'t' AND token = 'TH-0212-STR29' AND NOT is_current", { t: uat.id }) === 1);
+    same(store.get(uat, plain.token), canonical(plain)) && count("citizen_connect.ai_readings WHERE workspace_id = :'t' AND token = 'TH-0212-STR29' AND NOT is_current", { t: uat.id }) === 1);
 
   // Staff AI allowance.
   const day = "2026-12-02";
@@ -919,9 +919,9 @@ function main() {
     same(takes, [{ ok: true, reason: null, used: 1 }, { ok: true, reason: null, used: 2 }, { ok: false, reason: "user", used: null }, { ok: true, reason: null, used: 1 }, { ok: false, reason: "total", used: null }]), stable(takes));
   check("aiReadsOn reports the person's and the day's total", same(store.aiReadsOn(uat, day, "9876543210"), { user: 2, total: 3 }));
   check("second-engine and batch readings never touched the staff allowance",
-    count("citizen_connect.ai_read_allowance WHERE tenant_id = :'t'", { t: uat.id }) === 2 && count("citizen_connect.ai_readings WHERE tenant_id = :'t'", { t: uat.id }) === 14);
+    count("citizen_connect.ai_read_allowance WHERE workspace_id = :'t'", { t: uat.id }) === 2 && count("citizen_connect.ai_readings WHERE workspace_id = :'t'", { t: uat.id }) === 14);
 
-  // ---- 4. tenants
+  // ---- 4. workspaces
   console.log("\nOffices are kept apart");
   const twin: Application = { ...newApplication({ ...CASES[0].letter, capturedAt: "2026-12-03T04:00:00.000Z" }), captured_by: "MP office staff" };
   const twinBack = store.createIfAbsent(other, twin);
@@ -929,16 +929,16 @@ function main() {
   check("the app sees only its own office's applications", store.list(other, 200).length === 1 && store.list(uat, 200).length === 10);
   check("with no office set, the app sees nothing",
     psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.applications;") === "0" && psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.ai_usage;") === "0");
-  const crossRead = psql(`${asApp(other.id)}SELECT count(*) FROM citizen_connect.application_audit WHERE tenant_id = :'t';`, { t: uat.id });
+  const crossRead = psql(`${asApp(other.id)}SELECT count(*) FROM citizen_connect.application_audit WHERE workspace_id = :'t';`, { t: uat.id });
   check("naming another office's id in a query returns nothing", crossRead === "0");
   const crossWrite = errorOf(`${asApp(other.id)}SELECT citizen_connect.create_application_if_absent(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...twin, token: "PG-0312-CRSS2" }) });
   check("the app cannot write into another office", !!crossWrite && crossWrite.includes("row-level security"), crossWrite ?? "no error");
-  const foreignDept = errorOf(`${asApp(other.id)}UPDATE citizen_connect.applications SET verified_at = now(), verified_by = 'x', language = 'en', summary_en = 's', summary_local = 's', category = 'rail_services', department = 'NMMC', priority = 'normal' WHERE tenant_id = :'t';`, { t: other.id });
+  const foreignDept = errorOf(`${asApp(other.id)}UPDATE citizen_connect.applications SET verified_at = now(), verified_by = 'x', language = 'en', summary_en = 's', summary_local = 's', category = 'rail_services', department = 'NMMC', priority = 'normal' WHERE workspace_id = :'t';`, { t: other.id });
   check("an application cannot be routed to a department its office does not have", !!foreignDept && foreignDept.includes("foreign key"), foreignDept ?? "no error");
 
   // ---- 5. reports
   console.log("\nReport queries (db/reports/) against the expected figures");
-  const vars = { tenant: uat.slug, run: RUN };
+  const vars = { workspace: uat.slug, run: RUN };
   interface AccRow { engine: string; field: string; reviewed: number; correct: number; accuracy_pct: number }
   for (const comparableOnly of [true, false]) {
     const got = report<AccRow>("01_field_accuracy.sql", { ...vars, comparable_only: comparableOnly });
@@ -970,7 +970,7 @@ function main() {
       t: uat.id,
       b: JSON.stringify({ request_id: requestId, position: i + 1, engine, briefer_id: engine, status: "succeeded", run_label: RUN, requested_by: "9876543210", started_at: briefAt, finished_at: plusMs(briefAt, 9000), duration_ms: 9000, en: "• 9 applications received.", mr: "• ९ अर्ज आले.", usage }),
     });
-    psql(`${asApp(uat.id)}INSERT INTO citizen_connect.briefing_marks (tenant_id, briefing_id, acceptable, reviewed_by) VALUES (:'t', :id, :ok, :'by');`, { t: uat.id, id, ok: engine === CLAUDE, by: REVIEWER });
+    psql(`${asApp(uat.id)}INSERT INTO citizen_connect.briefing_marks (workspace_id, briefing_id, acceptable, reviewed_by) VALUES (:'t', :id, :ok, :'by');`, { t: uat.id, id, ok: engine === CLAUDE, by: REVIEWER });
   }
   interface MarkRow { engine: string; item: string; language: string | null; reviewed: number; acceptable: number }
   const marks = report<MarkRow>("05_acceptance_marks.sql", vars);
@@ -1000,12 +1000,12 @@ function main() {
   const fail = report<FailRow>("06_failure_rate.sql", vars);
   check("06 failure rate in the run: Claude 0 of 6, Sarvam 1 of 6 (16.7%), although that application is out of the comparison",
     same(fail.map((r) => [r.engine, r.readings, r.succeeded, r.failed, r.failed_pct, r.retries]), [[CLAUDE, 6, 6, 0, 0, 0], [SARVAM, 6, 5, 1, 16.7, 1]]), stable(fail));
-  const failNoRun = report<FailRow>("06_failure_rate.sql", { tenant: uat.slug, run: "" });
+  const failNoRun = report<FailRow>("06_failure_rate.sql", { workspace: uat.slug, run: "" });
   check("06 outside any run: the one failed Claude reading is counted (the mock reading has its own line)",
     same(failNoRun.map((r) => [r.engine, r.readings, r.failed]), [[CLAUDE, 1, 1], ["mock", 1, 0]]), stable(failNoRun));
 
   interface CostRow { day: string; engine: string; calls: number; pages: number; input_tokens: number; output_tokens: number; cost: number | null; unpriced_models: string | null }
-  const costVars = { tenant: uat.slug, prices: JSON.stringify(PRICES) };
+  const costVars = { workspace: uat.slug, prices: JSON.stringify(PRICES) };
   const wantByDay = () => {
     const m: Record<string, { pages: number; input: number; output: number; cost: number }> = {};
     for (const u of usageLog) {
@@ -1024,7 +1024,7 @@ function main() {
   console.log("\n      day         engine                     pages   input tok  output tok   cost (Rs)");
   for (const r of byDay) console.log(`      ${r.day}  ${r.engine.padEnd(24)} ${String(r.pages).padStart(6)} ${String(r.input_tokens).padStart(11)} ${String(r.output_tokens).padStart(11)} ${String(r.cost).padStart(11)}`);
   console.log("");
-  const unpriced = report<CostRow>("07_usage_cost_by_day.sql", { tenant: uat.slug, prices: JSON.stringify(PRICES.slice(0, 2)) });
+  const unpriced = report<CostRow>("07_usage_cost_by_day.sql", { workspace: uat.slug, prices: JSON.stringify(PRICES.slice(0, 2)) });
   check("07 with a price missing: the model is named as unpriced instead of being costed at zero",
     unpriced.filter((r) => r.engine === SARVAM).every((r) => r.unpriced_models === `${SARVAM_LLM} (standard)`) && unpriced.filter((r) => r.engine === CLAUDE).every((r) => r.unpriced_models === null));
 
@@ -1053,7 +1053,7 @@ function main() {
   // The shuffle plan.
   for (const c of CASES) {
     for (const [i, engine] of c.plan.entries()) {
-      psql(`${asApp(uat.id)}INSERT INTO citizen_connect.reading_assignments (tenant_id, run_label, token, reading_position, engine) VALUES (:'t', :'run', :'token', :pos, :'engine');`, { t: uat.id, run: RUN, token: c.letter.token, pos: i + 1, engine });
+      psql(`${asApp(uat.id)}INSERT INTO citizen_connect.reading_assignments (workspace_id, run_label, token, reading_position, engine) VALUES (:'t', :'run', :'token', :pos, :'engine');`, { t: uat.id, run: RUN, token: c.letter.token, pos: i + 1, engine });
     }
   }
   const balance = report<{ letter_type: string; reading_position: number; engine: string; applications: number }>("10_shuffle_balance.sql", vars);
@@ -1082,39 +1082,39 @@ function main() {
   check("its usage counts are still in the day-wise totals", same(dayRows(report<CostRow>("07_usage_cost_by_day.sql", costVars)), wantByDay()));
 
   const tablesWithRun = () => [
-    count("citizen_connect.ai_readings WHERE tenant_id = :'t' AND run_label = :'run'", { t: uat.id, run: RUN }),
-    count("citizen_connect.reading_field_scores WHERE tenant_id = :'t'", { t: uat.id }),
-    count("citizen_connect.reading_marks WHERE tenant_id = :'t'", { t: uat.id }),
-    count("citizen_connect.briefings WHERE tenant_id = :'t'", { t: uat.id }),
-    count("citizen_connect.reading_assignments WHERE tenant_id = :'t'", { t: uat.id }),
+    count("citizen_connect.ai_readings WHERE workspace_id = :'t' AND run_label = :'run'", { t: uat.id, run: RUN }),
+    count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: uat.id }),
+    count("citizen_connect.reading_marks WHERE workspace_id = :'t'", { t: uat.id }),
+    count("citizen_connect.briefings WHERE workspace_id = :'t'", { t: uat.id }),
+    count("citizen_connect.reading_assignments WHERE workspace_id = :'t'", { t: uat.id }),
   ];
   check("before deleting the run: 12 readings, 199 scores, 22 marks, 2 briefings, 12 plan rows", same(tablesWithRun(), [12, 199, 22, 2, 12]), stable(tablesWithRun()));
-  psqlFile("db/maintenance/delete_test_run.sql", { tenant: uat.slug, run: RUN, delete_usage: false });
+  psqlFile("db/maintenance/delete_test_run.sql", { workspace: uat.slug, run: RUN, delete_usage: false });
   check("delete_test_run.sql removes the run's readings, scores, marks, briefings and plan", same(tablesWithRun(), [0, 0, 0, 0, 0]), stable(tablesWithRun()));
   check("the applications remain, with their confirmed records", store.list(uat, 200).length === 9 && same(store.get(uat, first.token), canonical({ ...first, extraction: null })));
   check("day-wise usage and cost are unchanged (counts kept, detached from the deleted readings)",
-    same(dayRows(report<CostRow>("07_usage_cost_by_day.sql", costVars)), wantByDay()) && count("citizen_connect.ai_usage WHERE tenant_id = :'t' AND reading_id IS NOT NULL", { t: uat.id }) === 0);
+    same(dayRows(report<CostRow>("07_usage_cost_by_day.sql", costVars)), wantByDay()) && count("citizen_connect.ai_usage WHERE workspace_id = :'t' AND reading_id IS NOT NULL", { t: uat.id }) === 0);
 
-  const importedBefore = [count("citizen_connect.applications WHERE tenant_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE tenant_id = :'t'", { t: imported.id })];
-  const keyList = psqlFile("db/maintenance/delete_tenant_data.sql", { tenant: uat.slug, delete_usage: true });
+  const importedBefore = [count("citizen_connect.applications WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })];
+  const keyList = psqlFile("db/maintenance/delete_workspace_data.sql", { workspace: uat.slug, delete_usage: true });
   const left = ["applications", "application_pages", "application_audit", "application_messages", "removed_applications", "ai_read_allowance", "ai_readings", "ai_usage", "briefings", "reading_field_scores", "reading_marks", "briefing_marks", "reading_assignments"]
-    .map((tbl) => count(`citizen_connect.${tbl} WHERE tenant_id = :'t'`, { t: uat.id }));
-  check("delete_tenant_data.sql lists the page images to delete from object storage", keyList.includes(`${uat.id}/pages/PG-0212-BBTY6/2`));
-  check("and leaves nothing of that office in any table (its lists of venues and departments stay)", left.every((n) => n === 0) && count("citizen_connect.departments WHERE tenant_id = :'t'", { t: uat.id }) === 13, stable(left));
+    .map((tbl) => count(`citizen_connect.${tbl} WHERE workspace_id = :'t'`, { t: uat.id }));
+  check("delete_workspace_data.sql lists the page images to delete from object storage", keyList.includes(`${uat.id}/pages/PG-0212-BBTY6/2`));
+  check("and leaves nothing of that office in any table (its lists of venues and departments stay)", left.every((n) => n === 0) && count("citizen_connect.departments WHERE workspace_id = :'t'", { t: uat.id }) === 13, stable(left));
   check("the other offices are untouched",
-    same([count("citizen_connect.applications WHERE tenant_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE tenant_id = :'t'", { t: imported.id })], importedBefore) && store.list(other, 200).length === 1);
+    same([count("citizen_connect.applications WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })], importedBefore) && store.list(other, 200).length === 1);
 }
 
 /** Twelve requests at the same moment for five slots: exactly five may succeed. */
-async function concurrentAllowance(tenantId: string): Promise<number> {
+async function concurrentAllowance(workspaceId: string): Promise<number> {
   const one = () =>
     new Promise<string>((resolve, reject) => {
-      const p = spawn(PSQL, [DB_URL, "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", `t=${tenantId}`, "-f", "-"]);
+      const p = spawn(PSQL, [DB_URL, "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", `t=${workspaceId}`, "-f", "-"]);
       let out = "";
       p.stdout.on("data", (d) => (out += d));
       p.on("error", reject);
       p.on("close", (code) => (code === 0 ? resolve(out.trim()) : reject(new Error(`psql exited ${code}`))));
-      p.stdin.end(`${asApp(tenantId)}SELECT ok FROM citizen_connect.take_ai_read(:'t', '2026-12-05', 'shared-phone', 5, 0);`);
+      p.stdin.end(`${asApp(workspaceId)}SELECT ok FROM citizen_connect.take_ai_read(:'t', '2026-12-05', 'shared-phone', 5, 0);`);
     });
   const results = await Promise.all(Array.from({ length: 12 }, one));
   return results.filter((r) => r === "t").length;
@@ -1123,7 +1123,7 @@ async function concurrentAllowance(tenantId: string): Promise<number> {
 let exitCode = 0;
 try {
   main();
-  const mp = psql("SELECT id FROM citizen_connect.tenants WHERE slug = 'proof-mp';");
+  const mp = psql("SELECT id FROM citizen_connect.workspaces WHERE slug = 'proof-mp';");
   console.log("\nTwelve simultaneous requests for five AI readings");
   const granted = await concurrentAllowance(mp);
   check("takeAiRead grants exactly five", granted === 5, `granted ${granted}`);

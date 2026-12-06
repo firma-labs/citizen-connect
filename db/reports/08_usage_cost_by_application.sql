@@ -1,7 +1,7 @@
 -- Usage and cost per application and engine (every reading of it, failed ones
 -- included). Covers applications still on record: usage of deleted readings
 -- stays in the day-wise totals but no longer belongs to an application.
--- psql variables: tenant, run, prices
+-- psql variables: workspace, run, prices
 WITH price AS (
   SELECT model, coalesce(tier, 'standard') AS tier, per_page, per_mtok_in, per_mtok_out,
          per_mtok_cache_read, per_mtok_cache_write
@@ -24,9 +24,9 @@ SELECT r.token,
        ) FILTER (WHERE p.model IS NOT NULL), 2) AS cost,
        string_agg(DISTINCT u.model || ' (' || u.tier || ')', ', ') FILTER (WHERE p.model IS NULL) AS unpriced_models
 FROM citizen_connect.ai_usage u
-JOIN citizen_connect.ai_readings r ON r.tenant_id = u.tenant_id AND r.id = u.reading_id
+JOIN citizen_connect.ai_readings r ON r.workspace_id = u.workspace_id AND r.id = u.reading_id
 LEFT JOIN price p ON p.model = u.model AND p.tier = u.tier
-WHERE u.tenant_id = (SELECT id FROM citizen_connect.tenants WHERE slug = :'tenant')
+WHERE u.workspace_id = (SELECT id FROM citizen_connect.workspaces WHERE slug = :'workspace')
   AND u.run_label IS NOT DISTINCT FROM nullif(:'run', '')
 GROUP BY r.token, u.engine
 ORDER BY r.token, u.engine;

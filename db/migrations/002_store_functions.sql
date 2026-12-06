@@ -36,7 +36,7 @@ $$;
 -- The application as the `Application` document, or NULL if there is none.
 -- Optional keys are always present in their empty form (pages_version 0,
 -- archived null, and so on).
-CREATE FUNCTION application_doc(p_tenant uuid, p_token text) RETURNS jsonb
+CREATE FUNCTION application_doc(p_workspace uuid, p_token text) RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -60,7 +60,7 @@ AS $$
         'timings_ms', jsonb_build_object('reader', r.reader_ms, 'reasoner', r.reasoner_ms),
         'read_at', iso(r.finished_at))
       FROM ai_readings r
-      WHERE r.tenant_id = a.tenant_id AND r.token = a.token AND r.is_current
+      WHERE r.workspace_id = a.workspace_id AND r.token = a.token AND r.is_current
       ORDER BY r.reading_position
       LIMIT 1),
     'reading_live', a.reading_live,
@@ -100,7 +100,7 @@ AS $$
                || CASE WHEN m.channel IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('channel', m.channel) END
                || CASE WHEN m.detail IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('detail', m.detail) END
                ORDER BY m.seq)
-      FROM application_messages m WHERE m.tenant_id = a.tenant_id AND m.token = a.token), '[]'::jsonb),
+      FROM application_messages m WHERE m.workspace_id = a.workspace_id AND m.token = a.token), '[]'::jsonb),
     'audit', coalesce((
       SELECT jsonb_agg(
                jsonb_build_object('at', iso(e.at), 'by', e.actor, 'action', e.action)
@@ -108,12 +108,12 @@ AS $$
                || CASE WHEN e.from_value IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('from', e.from_value) END
                || CASE WHEN e.to_value IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('to', e.to_value) END
                ORDER BY e.seq)
-      FROM application_audit e WHERE e.tenant_id = a.tenant_id AND e.token = a.token), '[]'::jsonb),
+      FROM application_audit e WHERE e.workspace_id = a.workspace_id AND e.token = a.token), '[]'::jsonb),
     'archived', CASE WHEN a.archived_at IS NULL THEN NULL ELSE jsonb_build_object(
       'at', iso(a.archived_at), 'by', a.archived_by, 'reason', a.archive_reason, 'note', a.archive_note) END,
     'updated_at', iso(a.updated_at))
   FROM applications a
-  WHERE a.tenant_id = p_tenant AND a.token = p_token
+  WHERE a.workspace_id = p_workspace AND a.token = p_token
 $$;
 
 -- ---------------------------------------------------------------- write
@@ -121,7 +121,7 @@ $$;
 -- Writes a whole `Application` document onto a row that already exists and is
 -- locked by the caller. Internal: called by save_application and
 -- create_application_if_absent.
-CREATE FUNCTION write_application(p_tenant uuid, p_doc jsonb) RETURNS void
+CREATE FUNCTION write_application(p_workspace uuid, p_doc jsonb) RETURNS void
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -182,35 +182,35 @@ BEGIN
     archive_note     = arch ->> 'note',
     updated_at       = coalesce((p_doc ->> 'updated_at')::timestamptz, date_trunc('milliseconds', now())),
     row_version      = row_version + 1
-  WHERE tenant_id = p_tenant AND token = v_token;
+  WHERE workspace_id = p_workspace AND token = v_token;
 
   IF v_verified AND (p_doc ->> 'verified_at') IS NULL THEN
     RAISE EXCEPTION 'application %: verified details without verified_at', v_token USING ERRCODE = '23514';
   END IF;
 
   -- Audit trail: append what is new. It can never get shorter.
-  SELECT count(*) INTO n_have FROM application_audit WHERE tenant_id = p_tenant AND token = v_token;
+  SELECT count(*) INTO n_have FROM application_audit WHERE workspace_id = p_workspace AND token = v_token;
   n_doc := CASE WHEN jsonb_typeof(p_doc -> 'audit') = 'array' THEN jsonb_array_length(p_doc -> 'audit') ELSE 0 END;
   IF n_doc < n_have THEN
     RAISE EXCEPTION 'application %: the audit trail is append-only (% entries stored, % given)', v_token, n_have, n_doc
       USING ERRCODE = '23514';
   END IF;
-  INSERT INTO application_audit (tenant_id, token, seq, at, actor, action, field, from_value, to_value)
-  SELECT p_tenant, v_token, n, (e ->> 'at')::timestamptz, e ->> 'by', e ->> 'action', e ->> 'field',
+  INSERT INTO application_audit (workspace_id, token, seq, at, actor, action, field, from_value, to_value)
+  SELECT p_workspace, v_token, n, (e ->> 'at')::timestamptz, e ->> 'by', e ->> 'action', e ->> 'field',
          CASE WHEN e ? 'from' THEN e -> 'from' END,
          CASE WHEN e ? 'to' THEN e -> 'to' END
   FROM jsonb_array_elements(CASE WHEN n_doc > 0 THEN p_doc -> 'audit' ELSE '[]'::jsonb END) WITH ORDINALITY AS t (e, n)
   WHERE n > n_have;
 
   -- Messages to the citizen: the same rule.
-  SELECT count(*) INTO n_have FROM application_messages WHERE tenant_id = p_tenant AND token = v_token;
+  SELECT count(*) INTO n_have FROM application_messages WHERE workspace_id = p_workspace AND token = v_token;
   n_doc := CASE WHEN jsonb_typeof(p_doc -> 'sms') = 'array' THEN jsonb_array_length(p_doc -> 'sms') ELSE 0 END;
   IF n_doc < n_have THEN
     RAISE EXCEPTION 'application %: the message log is append-only (% stored, % given)', v_token, n_have, n_doc
       USING ERRCODE = '23514';
   END IF;
-  INSERT INTO application_messages (tenant_id, token, seq, channel, recipient, language, body, provider, status, detail, sent_at)
-  SELECT p_tenant, v_token, n, m ->> 'channel', m ->> 'to', m ->> 'language', m ->> 'body', m ->> 'provider',
+  INSERT INTO application_messages (workspace_id, token, seq, channel, recipient, language, body, provider, status, detail, sent_at)
+  SELECT p_workspace, v_token, n, m ->> 'channel', m ->> 'to', m ->> 'language', m ->> 'body', m ->> 'provider',
          m ->> 'status', m ->> 'detail', (m ->> 'at')::timestamptz
   FROM jsonb_array_elements(CASE WHEN n_doc > 0 THEN p_doc -> 'sms' ELSE '[]'::jsonb END) WITH ORDINALITY AS t (m, n)
   WHERE n > n_have;
@@ -219,23 +219,23 @@ BEGIN
   -- unless that engine failed and another engine's reading stands alone).
   SELECT finished_at INTO cur_read_at
   FROM ai_readings
-  WHERE tenant_id = p_tenant AND token = v_token AND is_current
+  WHERE workspace_id = p_workspace AND token = v_token AND is_current
   ORDER BY reading_position
   LIMIT 1;
 
   IF jsonb_typeof(x) IS DISTINCT FROM 'object' THEN
     -- No extraction (new application, or a rescan): nothing read from earlier pages is current any more.
     UPDATE ai_readings SET is_current = false
-    WHERE tenant_id = p_tenant AND token = v_token AND is_current;
+    WHERE workspace_id = p_workspace AND token = v_token AND is_current;
   ELSE
     x_read_at := (x ->> 'read_at')::timestamptz;
     IF cur_read_at IS DISTINCT FROM x_read_at THEN
       -- A reading the tables have not seen: keep the old one as history, add this one as current.
       UPDATE ai_readings SET is_current = false
-      WHERE tenant_id = p_tenant AND token = v_token AND reading_position = 1 AND is_current;
-      INSERT INTO ai_readings (tenant_id, token, reading_position, pages_version, engine, reader_id, reasoner_id, status,
+      WHERE workspace_id = p_workspace AND token = v_token AND reading_position = 1 AND is_current;
+      INSERT INTO ai_readings (workspace_id, token, reading_position, pages_version, engine, reader_id, reasoner_id, status,
                                is_current, started_at, finished_at, reader_ms, reasoner_ms, reader_output, reasoner_output)
-      VALUES (p_tenant, v_token, 1, coalesce((p_doc ->> 'pages_version')::integer, 0),
+      VALUES (p_workspace, v_token, 1, coalesce((p_doc ->> 'pages_version')::integer, 0),
               CASE WHEN x #>> '{engine,reader}' = x #>> '{engine,reasoner}' THEN x #>> '{engine,reader}'
                    ELSE concat_ws(' + ', x #>> '{engine,reader}', x #>> '{engine,reasoner}') END,
               x #>> '{engine,reader}', x #>> '{engine,reasoner}', 'succeeded', true,
@@ -251,23 +251,23 @@ $$;
 -- Store.createIfAbsent: insert the application unless the token exists, and
 -- return what is stored either way. Safe to call twice at the same moment: the
 -- primary key lets exactly one insert through.
-CREATE FUNCTION create_application_if_absent(p_tenant uuid, p_doc jsonb) RETURNS jsonb
+CREATE FUNCTION create_application_if_absent(p_workspace uuid, p_doc jsonb) RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
 DECLARE
   v_inserted integer;
 BEGIN
-  INSERT INTO applications (tenant_id, token, venue, captured_at, page_count, status, updated_at, row_version)
-  VALUES (p_tenant, p_doc ->> 'token', p_doc ->> 'venue', (p_doc ->> 'captured_at')::timestamptz,
+  INSERT INTO applications (workspace_id, token, venue, captured_at, page_count, status, updated_at, row_version)
+  VALUES (p_workspace, p_doc ->> 'token', p_doc ->> 'venue', (p_doc ->> 'captured_at')::timestamptz,
           (p_doc ->> 'page_count')::integer, p_doc ->> 'status',
           coalesce((p_doc ->> 'updated_at')::timestamptz, now()), 0)
-  ON CONFLICT (tenant_id, token) DO NOTHING;
+  ON CONFLICT (workspace_id, token) DO NOTHING;
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
   IF v_inserted = 1 THEN
-    PERFORM write_application(p_tenant, p_doc);
+    PERFORM write_application(p_workspace, p_doc);
   END IF;
-  RETURN application_doc(p_tenant, p_doc ->> 'token');
+  RETURN application_doc(p_workspace, p_doc ->> 'token');
 END
 $$;
 
@@ -277,7 +277,7 @@ $$;
 --                       read again and re-apply the change.
 --                       NULL = save regardless (the caller holds the row lock).
 -- Returns the new row_version. Raises no_data_found if the application is gone.
-CREATE FUNCTION save_application(p_tenant uuid, p_doc jsonb, p_expected_version bigint DEFAULT NULL) RETURNS bigint
+CREATE FUNCTION save_application(p_workspace uuid, p_doc jsonb, p_expected_version bigint DEFAULT NULL) RETURNS bigint
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -286,7 +286,7 @@ DECLARE
 BEGIN
   SELECT row_version INTO v_version
   FROM applications
-  WHERE tenant_id = p_tenant AND token = p_doc ->> 'token'
+  WHERE workspace_id = p_workspace AND token = p_doc ->> 'token'
   FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'application % not found', p_doc ->> 'token' USING ERRCODE = 'no_data_found';
@@ -294,7 +294,7 @@ BEGIN
   IF p_expected_version IS NOT NULL AND v_version <> p_expected_version THEN
     RETURN NULL;
   END IF;
-  PERFORM write_application(p_tenant, p_doc);
+  PERFORM write_application(p_workspace, p_doc);
   RETURN v_version + 1;
 END
 $$;
@@ -302,17 +302,17 @@ $$;
 -- Store.remove: leave the marker, delete the application and everything under
 -- it, and hand back the storage keys of its page images so the caller can
 -- delete them from object storage.
-CREATE FUNCTION remove_application(p_tenant uuid, p_token text, p_by text) RETURNS SETOF text
+CREATE FUNCTION remove_application(p_workspace uuid, p_token text, p_by text) RETURNS SETOF text
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
 BEGIN
-  INSERT INTO removed_applications (tenant_id, token, removed_by)
-  VALUES (p_tenant, p_token, p_by)
-  ON CONFLICT (tenant_id, token) DO NOTHING;
+  INSERT INTO removed_applications (workspace_id, token, removed_by)
+  VALUES (p_workspace, p_token, p_by)
+  ON CONFLICT (workspace_id, token) DO NOTHING;
   RETURN QUERY
-    DELETE FROM application_pages WHERE tenant_id = p_tenant AND token = p_token RETURNING storage_key;
-  DELETE FROM applications WHERE tenant_id = p_tenant AND token = p_token;
+    DELETE FROM application_pages WHERE workspace_id = p_workspace AND token = p_token RETURNING storage_key;
+  DELETE FROM applications WHERE workspace_id = p_workspace AND token = p_token;
 END
 $$;
 
@@ -320,8 +320,8 @@ $$;
 
 -- Store.takeAiRead: take one reading for p_user on p_day, unless the overall
 -- limit (0 = none) or the person's limit is reached. One caller at a time per
--- tenant and day, so two requests can never both take the last slot.
-CREATE FUNCTION take_ai_read(p_tenant uuid, p_day date, p_user text, p_user_limit integer, p_total_limit integer)
+-- workspace and day, so two requests can never both take the last slot.
+CREATE FUNCTION take_ai_read(p_workspace uuid, p_day date, p_user text, p_user_limit integer, p_total_limit integer)
 RETURNS TABLE (ok boolean, reason text, used integer)
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
@@ -331,12 +331,12 @@ DECLARE
   v_total integer;
   v_used  integer;
 BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended('citizen_connect.ai_read_allowance:' || p_tenant || ':' || p_day, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('citizen_connect.ai_read_allowance:' || p_workspace || ':' || p_day, 0));
 
   SELECT coalesce(sum(a.used), 0), coalesce(sum(a.used) FILTER (WHERE a.user_key = p_user), 0)
   INTO v_total, v_used
   FROM ai_read_allowance a
-  WHERE a.tenant_id = p_tenant AND a.day = p_day;
+  WHERE a.workspace_id = p_workspace AND a.day = p_day;
 
   IF p_total_limit > 0 AND v_total >= p_total_limit THEN
     RETURN QUERY SELECT false, 'total'::text, NULL::integer;
@@ -347,9 +347,9 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO ai_read_allowance AS a (tenant_id, day, user_key, used)
-  VALUES (p_tenant, p_day, p_user, 1)
-  ON CONFLICT (tenant_id, day, user_key) DO UPDATE SET used = a.used + 1;
+  INSERT INTO ai_read_allowance AS a (workspace_id, day, user_key, used)
+  VALUES (p_workspace, p_day, p_user, 1)
+  ON CONFLICT (workspace_id, day, user_key) DO UPDATE SET used = a.used + 1;
   RETURN QUERY SELECT true, NULL::text, v_used + 1;
 END
 $$;
@@ -371,7 +371,7 @@ $$;
 --     "usage": [ { "stage": "reader", "model": "...", "tier": "standard", "calls": 1, "pages": 3,
 --                  "input_tokens": 0, "output_tokens": 0,
 --                  "cache_read_input_tokens": 0, "cache_write_input_tokens": 0 } ] }
-CREATE FUNCTION record_ai_reading(p_tenant uuid, p_token text, p_reading jsonb) RETURNS bigint
+CREATE FUNCTION record_ai_reading(p_workspace uuid, p_token text, p_reading jsonb) RETURNS bigint
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -384,7 +384,7 @@ DECLARE
   v_current   boolean;
 BEGIN
   SELECT pages_version INTO v_app_pages
-  FROM applications WHERE tenant_id = p_tenant AND token = p_token FOR UPDATE;
+  FROM applications WHERE workspace_id = p_workspace AND token = p_token FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'application % not found', p_token USING ERRCODE = 'no_data_found';
   END IF;
@@ -394,13 +394,13 @@ BEGIN
 
   IF v_current THEN
     UPDATE ai_readings SET is_current = false
-    WHERE tenant_id = p_tenant AND token = p_token AND reading_position = v_position AND is_current;
+    WHERE workspace_id = p_workspace AND token = p_token AND reading_position = v_position AND is_current;
   END IF;
 
-  INSERT INTO ai_readings (tenant_id, token, reading_position, pages_version, engine, reader_id, reasoner_id, status,
+  INSERT INTO ai_readings (workspace_id, token, reading_position, pages_version, engine, reader_id, reasoner_id, status,
                            is_current, run_label, requested_by, started_at, finished_at, reader_ms, reasoner_ms, retries,
                            reader_output, reasoner_output, error_stage, error_code, error_message)
-  VALUES (p_tenant, p_token, v_position, v_pages, p_reading ->> 'engine', p_reading ->> 'reader_id',
+  VALUES (p_workspace, p_token, v_position, v_pages, p_reading ->> 'engine', p_reading ->> 'reader_id',
           p_reading ->> 'reasoner_id', v_status, v_current, p_reading ->> 'run_label', p_reading ->> 'requested_by',
           (p_reading ->> 'started_at')::timestamptz, (p_reading ->> 'finished_at')::timestamptz,
           (p_reading ->> 'reader_ms')::integer, (p_reading ->> 'reasoner_ms')::integer,
@@ -409,9 +409,9 @@ BEGIN
           p_reading #>> '{error,stage}', p_reading #>> '{error,code}', p_reading #>> '{error,message}')
   RETURNING id INTO v_id;
 
-  INSERT INTO ai_usage (tenant_id, purpose, reading_id, occurred_at, engine, run_label, stage, model, tier, calls, pages,
+  INSERT INTO ai_usage (workspace_id, purpose, reading_id, occurred_at, engine, run_label, stage, model, tier, calls, pages,
                         input_tokens, output_tokens, cache_read_input_tokens, cache_write_input_tokens)
-  SELECT p_tenant, 'reading', v_id, (p_reading ->> 'started_at')::timestamptz, p_reading ->> 'engine',
+  SELECT p_workspace, 'reading', v_id, (p_reading ->> 'started_at')::timestamptz, p_reading ->> 'engine',
          p_reading ->> 'run_label', u ->> 'stage', u ->> 'model', coalesce(u ->> 'tier', 'standard'),
          coalesce((u ->> 'calls')::integer, 1), (u ->> 'pages')::integer, (u ->> 'input_tokens')::bigint,
          (u ->> 'output_tokens')::bigint, (u ->> 'cache_read_input_tokens')::bigint,

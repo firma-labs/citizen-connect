@@ -14,7 +14,7 @@
 -- placeholder office with the short name "pilot".
 --
 -- A further office (another minister, an MLA, an MP) is onboarded the same
--- way: one row in tenants, then its own venues, departments and categories.
+-- way: one row in workspaces, then its own venues, departments and categories.
 
 \if :{?slug}
 \else
@@ -29,13 +29,13 @@
   \set office_holder ''
 \endif
 
-INSERT INTO citizen_connect.tenants (slug, name, office_type, level, state_code, office_holder)
+INSERT INTO citizen_connect.workspaces (slug, name, office_type, level, state_code, office_holder)
 VALUES (:'slug', :'name', 'minister', 'state', 'MH', NULLIF(:'office_holder', ''))
 ON CONFLICT (slug) DO NOTHING;
 
-INSERT INTO citizen_connect.venues (tenant_id, code, labels, sort_order)
+INSERT INTO citizen_connect.venues (workspace_id, code, labels, sort_order)
 SELECT t.id, v.*
-FROM citizen_connect.tenants t,
+FROM citizen_connect.workspaces t,
      (VALUES
        ('NM', '{"en": "Navi Mumbai", "mr": "नवी मुंबई", "hi": "नवी मुंबई"}'::jsonb, 1),
        ('TH', '{"en": "Thane", "mr": "ठाणे", "hi": "ठाणे"}'::jsonb, 2),
@@ -44,9 +44,9 @@ FROM citizen_connect.tenants t,
 WHERE t.slug = :'slug'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO citizen_connect.departments (tenant_id, code, labels, sla_days, sort_order)
+INSERT INTO citizen_connect.departments (workspace_id, code, labels, sla_days, sort_order)
 SELECT t.id, v.*
-FROM citizen_connect.tenants t,
+FROM citizen_connect.workspaces t,
      (VALUES
        ('NMMC', '{"en": "Navi Mumbai Municipal Corporation", "mr": "नवी मुंबई महानगरपालिका", "hi": "नवी मुंबई महानगर पालिका"}'::jsonb, 15, 1),
        ('TMC', '{"en": "Thane Municipal Corporation", "mr": "ठाणे महानगरपालिका", "hi": "ठाणे महानगर पालिका"}'::jsonb, 15, 2),
@@ -65,9 +65,9 @@ FROM citizen_connect.tenants t,
 WHERE t.slug = :'slug'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO citizen_connect.categories (tenant_id, code, labels, sort_order)
+INSERT INTO citizen_connect.categories (workspace_id, code, labels, sort_order)
 SELECT t.id, v.*
-FROM citizen_connect.tenants t,
+FROM citizen_connect.workspaces t,
      (VALUES
        ('water_supply', '{"en": "Water supply", "mr": "पाणीपुरवठा", "hi": "जल आपूर्ति"}'::jsonb, 1),
        ('roads_drainage', '{"en": "Roads & drainage", "mr": "रस्ते व गटारे", "hi": "सड़क और नाली"}'::jsonb, 2),

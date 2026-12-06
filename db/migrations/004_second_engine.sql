@@ -17,14 +17,14 @@ SET search_path = citizen_connect;
 -- The plan for a run: which engine reads each application at which position.
 -- Written once, before the run starts (the balanced shuffle), then only read.
 CREATE TABLE reading_assignments (
-  tenant_id         uuid NOT NULL,
+  workspace_id      uuid NOT NULL,
   run_label         text NOT NULL,
   token             text NOT NULL,
   reading_position  smallint NOT NULL CHECK (reading_position >= 1),
   engine            text NOT NULL,
-  PRIMARY KEY (tenant_id, run_label, token, reading_position),
-  UNIQUE (tenant_id, run_label, token, engine),
-  FOREIGN KEY (tenant_id, token) REFERENCES applications (tenant_id, token) ON DELETE CASCADE
+  PRIMARY KEY (workspace_id, run_label, token, reading_position),
+  UNIQUE (workspace_id, run_label, token, engine),
+  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- Reading 2 verdicts
@@ -49,7 +49,7 @@ ALTER TABLE reading_field_scores
 --                 NULL = background scoring: every difference counts as wrong.
 -- The two summaries are not scored here: a second engine's wording always
 -- differs, and the summary is judged by its "acceptable" mark instead.
-CREATE FUNCTION record_secondary_review(p_tenant uuid, p_reading_id bigint, p_reviewer text,
+CREATE FUNCTION record_secondary_review(p_workspace uuid, p_reading_id bigint, p_reviewer text,
                                         p_judgements jsonb DEFAULT NULL, p_at timestamptz DEFAULT now())
 RETURNS integer
 LANGUAGE plpgsql
@@ -65,10 +65,10 @@ BEGIN
            FILTER (WHERE p_judgements ? f.field AND p_judgements ->> f.field NOT IN ('wrong', 'also_acceptable'))
   INTO v_missing, v_bad
   FROM ai_readings r
-  JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token
+  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
-  WHERE r.tenant_id = p_tenant AND r.id = p_reading_id AND f.value <> c.value AND p_judgements IS NOT NULL
+  WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND f.value <> c.value AND p_judgements IS NOT NULL
     AND field_kind(f.field) <> 'generated';
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'reading %: these fields differ from the confirmed values and have no verdict: %', p_reading_id, v_missing
@@ -80,20 +80,20 @@ BEGIN
   END IF;
 
   INSERT INTO reading_field_scores AS s
-    (tenant_id, reading_id, field, ai_value, confirmed_value, confidence, outcome, method, reviewed_by, reviewed_at)
-  SELECT r.tenant_id, r.id, f.field, f.value, c.value, f.confidence,
+    (workspace_id, reading_id, field, ai_value, confirmed_value, confidence, outcome, method, reviewed_by, reviewed_at)
+  SELECT r.workspace_id, r.id, f.field, f.value, c.value, f.confidence,
          CASE WHEN f.value = c.value THEN 'matched'
               WHEN p_judgements IS NULL THEN 'wrong'
               ELSE p_judgements ->> f.field END,
          CASE WHEN p_judgements IS NULL THEN 'background' ELSE 'review' END,
          p_reviewer, p_at
   FROM ai_readings r
-  JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token
+  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
-  WHERE r.tenant_id = p_tenant AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
+  WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
     AND field_kind(f.field) <> 'generated'
-  ON CONFLICT (tenant_id, reading_id, field) DO UPDATE
+  ON CONFLICT (workspace_id, reading_id, field) DO UPDATE
     SET ai_value = EXCLUDED.ai_value, confirmed_value = EXCLUDED.confirmed_value, confidence = EXCLUDED.confidence,
         outcome = EXCLUDED.outcome, method = EXCLUDED.method, reviewed_by = EXCLUDED.reviewed_by,
         reviewed_at = EXCLUDED.reviewed_at;
@@ -112,7 +112,7 @@ $$;
 -- By default it carries nothing that tells the engines apart: no engine or
 -- model name, no timings, no error text. Only p_reveal = true adds them, and
 -- only the report should ask for that.
-CREATE FUNCTION application_readings_doc(p_tenant uuid, p_token text, p_reveal boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION application_readings_doc(p_workspace uuid, p_token text, p_reveal boolean DEFAULT false) RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -139,10 +139,10 @@ AS $$
     -- per position: the current reading, or else the latest attempt at the current pages
     SELECT DISTINCT ON (r.reading_position) r.*
     FROM ai_readings r
-    WHERE r.tenant_id = a.tenant_id AND r.token = a.token AND r.pages_version = a.pages_version
+    WHERE r.workspace_id = a.workspace_id AND r.token = a.token AND r.pages_version = a.pages_version
     ORDER BY r.reading_position, r.is_current DESC, r.started_at DESC, r.id DESC
   ) l
-  WHERE a.tenant_id = p_tenant AND a.token = p_token
+  WHERE a.workspace_id = p_workspace AND a.token = p_token
 $$;
 
 -- ---------------------------------------------------------------- comparable applications
@@ -154,7 +154,7 @@ $$;
 --               where one engine failed has one scored reading, so it is not
 --               comparable; its failed reading still counts in ai_reading_outcomes.
 CREATE OR REPLACE VIEW field_score_details WITH (security_invoker = true) AS
-SELECT s.tenant_id,
+SELECT s.workspace_id,
        r.token,
        s.reading_id,
        r.reading_position,
@@ -175,18 +175,18 @@ SELECT s.tenant_id,
        s.method,
        EXISTS (
          SELECT FROM ai_readings r2
-         JOIN reading_field_scores s2 ON s2.tenant_id = r2.tenant_id AND s2.reading_id = r2.id
-         WHERE r2.tenant_id = r.tenant_id AND r2.token = r.token
+         JOIN reading_field_scores s2 ON s2.workspace_id = r2.workspace_id AND s2.reading_id = r2.id
+         WHERE r2.workspace_id = r.workspace_id AND r2.token = r.token
            AND r2.run_label IS NOT DISTINCT FROM r.run_label
            AND r2.reading_position <> r.reading_position
            AND s2.method = s.method
        ) AS comparable
 FROM reading_field_scores s
-JOIN ai_readings r ON r.tenant_id = s.tenant_id AND r.id = s.reading_id
-JOIN applications a ON a.tenant_id = r.tenant_id AND a.token = r.token;
+JOIN ai_readings r ON r.workspace_id = s.workspace_id AND r.id = s.reading_id
+JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token;
 
 -- ---------------------------------------------------------------- access
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON reading_assignments TO citizen_connect_app;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA citizen_connect TO citizen_connect_app;
-CALL enable_tenant_isolation('reading_assignments');
+CALL enable_workspace_isolation('reading_assignments');
