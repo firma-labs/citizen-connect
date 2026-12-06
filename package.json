@@ -9,8 +9,8 @@
     "postinstall": "node scripts/copy-vendor.mjs",
     "predev": "node scripts/copy-vendor.mjs",
     "dev": "next dev -p 4000",
-    "dev:phone": "./scripts/start-dev.sh",
-    "phone:prod": "./scripts/start-dev.sh --prod",
+    "dev:phone": "./scripts/dev.sh start",
+    "phone:prod": "./scripts/dev.sh start --prod",
     "prebuild": "node scripts/copy-vendor.mjs && node scripts/i18n.mjs check && node scripts/i18n.mjs export --build",
     "build": "next build",
     "start": "next start -p 4000",
@@ -18,7 +18,13 @@
     "typecheck": "next typegen && tsc --noEmit",
     "i18n:check": "node scripts/i18n.mjs check",
     "i18n:export": "node scripts/i18n.mjs export",
-    "i18n:import": "node scripts/i18n.mjs import"
+    "i18n:import": "node scripts/i18n.mjs import",
+    "db:start": "db/local.sh start",
+    "db:studio": "db/local.sh start --studio",
+    "db:stop": "db/local.sh stop",
+    "dev:stop": "./scripts/dev.sh stop",
+    "db:migrate:local": "db/migrate.sh --local",
+    "db:proof": "node scripts/db-proof.mts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^1.1.3",

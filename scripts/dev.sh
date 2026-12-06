@@ -1,16 +1,29 @@
 #!/usr/bin/env bash
 #
-# Citizen Connect — local startup.
-# Runs each stage in order and stops at the first one that fails.
+# Citizen Connect — local start and stop.
 #
-#   ./scripts/start-dev.sh              dev server (hot reload) on :4000 + tailscale serve (tailnet only)
-#   ./scripts/start-dev.sh --prod       production build + `next start` — fast, no on-demand
-#                                       compiling or reloads; use for phone testing. Code changes
-#                                       need a restart of this script.
-#   ./scripts/start-dev.sh --funnel     expose on the public internet via tailscale funnel
-#   ./scripts/start-dev.sh --no-tailscale
+#   ./scripts/dev.sh start [options]    bring everything up; runs each stage in order and
+#                                       stops at the first one that fails
+#   ./scripts/dev.sh stop [options]     shut everything down: the app on :4000, the tailscale
+#                                       config this script added, and the local database
+#                                       (the Supabase containers, Studio included)
 #
-# Flags combine, e.g. `./scripts/start-dev.sh --prod --funnel`.
+# Options for start:
+#   (none)            dev server (hot reload) on :4000 + tailscale serve (tailnet only)
+#                     + the local database
+#   --prod            production build + `next start` — fast, no on-demand compiling or
+#                     reloads; use for phone testing. Code changes need a restart.
+#   --funnel          expose on the public internet via tailscale funnel
+#   --studio          also turn on Supabase Studio (table browser and SQL editor). Studio
+#                     is off in supabase/config.toml; this switch is the way to turn it on.
+#   --no-tailscale    no phone URL
+#   --no-db           do not start the local database (no Docker needed)
+#
+# Options for stop:
+#   --no-db           leave the local database running
+#   --no-tailscale    leave tailscale alone
+#
+# Options combine, e.g. `./scripts/dev.sh start --prod --funnel`.
 #
 # Phone URL: https://<this-machine>.<tailnet>.ts.net:8443
 #   - `serve` (default): the phone must be signed in to the same tailnet (Tailscale app).
@@ -18,8 +31,15 @@
 # HTTPS port 8443 is used so this never clobbers another project's serve/funnel on 443.
 #
 # Data: JSON files in .data/ on this machine in every mode (Vercel Blob is used
-# only when deployed on Vercel). The Next.js server runs in the foreground;
-# Ctrl+C stops it and removes the tailscale config this script added.
+# only when deployed on Vercel).
+#
+# Local database: `start` is what brings up the local PostgreSQL (Supabase in
+# Docker, supabase/config.toml) and applies db/migrations/. Its containers do
+# not start on their own when the Mac or Docker starts. It keeps running after
+# Ctrl+C; `./scripts/dev.sh stop` shuts it down. The app does not use it yet.
+#
+# With `start` the Next.js server runs in the foreground; Ctrl+C stops it and
+# removes the tailscale config this script added.
 
 set -uo pipefail
 
@@ -30,15 +50,27 @@ TS_HTTPS_PORT="${TS_HTTPS_PORT:-8443}"
 USE_FUNNEL=0
 USE_TAILSCALE=1
 PROD=0
+USE_DB=1
+USE_STUDIO=0
+COMMAND=""
+usage() { sed -n '2,42p' "$0"; }
 for arg in "$@"; do
   case "$arg" in
+    start|stop)
+      [ -n "$COMMAND" ] && { echo "Give one of start or stop, not both (see --help)"; exit 2; }
+      COMMAND="$arg" ;;
     --funnel) USE_FUNNEL=1 ;;
     --no-tailscale) USE_TAILSCALE=0 ;;
     --prod|--production) PROD=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    --no-db) USE_DB=0 ;;
+    --studio) USE_STUDIO=1 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
+[ -z "$COMMAND" ] && { usage; exit 2; }
+STOP=$([ "$COMMAND" = stop ] && echo 1 || echo 0)
+[ "$STOP" = 0 ] && [ "$USE_DB" = 0 ] && [ "$USE_STUDIO" = 1 ] && { echo "--studio needs the database: drop --no-db"; exit 2; }
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -59,6 +91,45 @@ fail_and_stop() {
 # tailscale CLI prints a client/daemon version-mismatch warning on every call; hide it.
 ts() { tailscale "$@" 2> >(grep -v 'client version' >&2); }
 
+# Stop whatever listens on APP_PORT. Only that port: other projects' dev servers
+# are left alone. Prints what it did; returns 1 if the port could not be freed.
+free_app_port() {
+  local pids still
+  pids="$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)"
+  if [ -z "$pids" ]; then
+    log_ok "nothing is running on port $APP_PORT"
+    return 0
+  fi
+  echo "$pids" | xargs kill 2>/dev/null || true
+  sleep 1
+  still="$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)"
+  [ -n "$still" ] && { echo "$still" | xargs kill -9 2>/dev/null || true; sleep 1; }
+  [ -n "$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)" ] && return 1
+  log_ok "stopped pid(s) $(echo "$pids" | xargs) on port $APP_PORT"
+}
+
+# --- stop: shut down everything `start` brings up, then exit --------------------
+if [ "$STOP" = 1 ]; then
+  cd "$REPO_ROOT" || fail_and_stop "could not cd into $REPO_ROOT"
+
+  log_stage "Stopping the app on port $APP_PORT"
+  free_app_port || fail_and_stop "port $APP_PORT still in use"
+
+  if [ "$USE_TAILSCALE" = 1 ] && command -v tailscale >/dev/null; then
+    log_stage "Removing the tailscale config for :$TS_HTTPS_PORT"
+    ts funnel --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true
+    ts serve --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true
+    log_ok "no tailscale serve or funnel on :$TS_HTTPS_PORT"
+  fi
+
+  if [ "$USE_DB" = 1 ]; then
+    log_stage "Stopping the local database"
+    ./db/local.sh stop || fail_and_stop "the local database did not stop"
+    log_ok "local database is down (its data is kept)"
+  fi
+  exit 0
+fi
+
 # --- Stage: repo + dependencies ----------------------------------------------
 log_stage "Entering repo and checking dependencies"
 cd "$REPO_ROOT" || fail_and_stop "could not cd into $REPO_ROOT"
@@ -73,20 +144,20 @@ if [ ! -f .env.local ] && ! grep -qE "^ANTHROPIC_API_KEY=.+" .env 2>/dev/null; t
   log_info "no ANTHROPIC_API_KEY in .env / .env.local — AI runs in mock mode, store is local files (.data/). See .env.example."
 fi
 
-# --- Stage: free the app port --------------------------------------------------
-# Only processes listening on APP_PORT are stopped — other projects' dev servers are left alone.
-log_stage "Freeing port $APP_PORT"
-PORT_PIDS="$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)"
-if [ -n "$PORT_PIDS" ]; then
-  echo "$PORT_PIDS" | xargs kill 2>/dev/null || true
-  sleep 1
-  STILL="$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)"
-  [ -n "$STILL" ] && { echo "$STILL" | xargs kill -9 2>/dev/null || true; sleep 1; }
-  [ -n "$(lsof -ti "tcp:$APP_PORT" -sTCP:LISTEN || true)" ] && fail_and_stop "port $APP_PORT still in use"
-  log_ok "stopped pid(s) $(echo "$PORT_PIDS" | xargs) on port $APP_PORT"
-else
-  log_ok "port $APP_PORT is free"
+# --- Stage: local database (skipped with --no-db) --------------------------------
+if [ "$USE_DB" = 1 ]; then
+  log_stage "Starting the local database$([ "$USE_STUDIO" = 1 ] && echo " with Studio")"
+  if [ "$USE_STUDIO" = 1 ]; then
+    ./db/local.sh start --studio || fail_and_stop "the local database did not start (--no-db starts the app without it)"
+  else
+    ./db/local.sh start || fail_and_stop "the local database did not start (--no-db starts the app without it)"
+  fi
+  log_ok "local database is up"
 fi
+
+# --- Stage: free the app port --------------------------------------------------
+log_stage "Freeing port $APP_PORT"
+free_app_port || fail_and_stop "port $APP_PORT still in use"
 
 # --- Stage: production build (before the phone URL goes live) --------------------
 if [ "$PROD" = 1 ]; then
@@ -149,6 +220,8 @@ print_banner() {
     node -e 'require("qrcode").toString(process.argv[1],{type:"terminal",small:true},(e,s)=>{if(!e)console.log(s)})' "$TS_URL" 2>/dev/null || true
   fi
   echo "  Health: http://localhost:$APP_PORT/api/health"
+  if [ "$USE_DB" = 1 ]; then echo "  Database: postgresql://postgres:postgres@127.0.0.1:54422/postgres"; fi
+  if [ "$USE_STUDIO" = 1 ]; then echo "  Studio: http://127.0.0.1:54423"; fi
   echo "  Ctrl+C to stop."
 }
 
