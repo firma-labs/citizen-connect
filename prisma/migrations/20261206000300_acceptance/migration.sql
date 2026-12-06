@@ -9,7 +9,7 @@
 -- Nothing in this file is needed to run the app as it works today; it is
 -- needed before the acceptance test.
 
-SET search_path = citizen_connect;
+SET LOCAL search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- briefings
 

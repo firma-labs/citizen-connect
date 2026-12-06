@@ -1,11 +1,11 @@
-// Proof for the PostgreSQL schema in db/migrations/ (see docs/database-schema.md).
+// Proof for the PostgreSQL schema in prisma/migrations/ (see docs/database-schema.md).
 //
 //   node scripts/db-proof.mts            against the local Supabase (supabase/config.toml)
 //   DATABASE_URL=postgresql://... node scripts/db-proof.mts
 //   node scripts/db-proof.mts --keep     leave the scratch database in place afterwards
 //
 // It creates a scratch database on that server, applies the migrations with
-// db/migrate.sh, loads mock grievances (fictional letters, no real citizen
+// Prisma Migrate, loads mock grievances (fictional letters, no real citizen
 // data) and checks two things:
 //
 //   1. The mapping round-trips. An `Application` document written through the
@@ -564,12 +564,14 @@ function setUp(): { uat: Workspace; imported: Workspace; other: Workspace } {
   console.log(`PostgreSQL ${psql("SHOW server_version;", {}, SERVER_URL)}\n`);
   psql(`CREATE DATABASE ${SCRATCH};`, {}, SERVER_URL);
 
-  const migrate = () => execFileSync(path.join(ROOT, "db/migrate.sh"), [], { env: { ...process.env, DATABASE_URL: DB_URL, PSQL }, encoding: "utf8" });
+  const migrate = () =>
+    execFileSync(process.execPath, [path.join(ROOT, "scripts/db-migrate.mjs")], { env: { ...process.env, DATABASE_URL: DB_URL, DIRECT_URL: DB_URL }, encoding: "utf8" });
   console.log("Migrations");
   const first = migrate();
-  check("db/migrate.sh applies the four migrations in order", (first.match(/ applied  /g) ?? []).length === 4, first);
+  check("Prisma Migrate applies the four migrations in order",
+    (first.match(/Applying migration `/g) ?? []).length === 4 && /All migrations have been successfully applied/.test(first), first);
   const second = migrate();
-  check("running it again applies nothing", (second.match(/already applied/g) ?? []).length === 4, second);
+  check("running it again applies nothing", /No pending migrations to apply/.test(second), second);
   psqlFile("db/seed/pilot.sql", {});
   check("the first office's seed loads (3 venues, 13 departments, 14 categories)",
     same([count("citizen_connect.venues"), count("citizen_connect.departments"), count("citizen_connect.categories")], [3, 13, 14]));

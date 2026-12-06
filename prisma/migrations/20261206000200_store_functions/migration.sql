@@ -13,7 +13,7 @@
 --   record_ai_reading             a reading with its usage and failure details
 --                                 (more than the document can carry)
 
-SET search_path = citizen_connect;
+SET LOCAL search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- helpers
 

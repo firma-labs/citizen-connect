@@ -13,7 +13,11 @@ scan pages in the phone browser → token + QR instantly → AI reads → staff 
 ./scripts/dev.sh start --prod          # production build + next start: fast, no on-demand compiling
                                        # or reloads — best for phone testing; restart after code changes
 ./scripts/dev.sh start --funnel        # public URL via tailscale funnel (no login in this build)
-./scripts/dev.sh start --prod --funnel # flags combine
+./scripts/dev.sh start --migration     # also apply the database migrations (Prisma) before the server starts
+                                       # (without it start only says if any are waiting; a --prod start
+                                       # applies them as part of npm run build)
+./scripts/dev.sh --production --funnel --migration start
+                                       # flags combine, in any order; --production is the same as --prod
 ./scripts/dev.sh stop                  # shut everything down: the app, tailscale, the local database and Studio
                                        # (Ctrl+C on start does the same)
 ```

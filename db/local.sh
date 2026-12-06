@@ -3,9 +3,11 @@
 # in Docker as set up in supabase/config.toml. scripts/dev.sh calls this; use it
 # directly to have the database without the app.
 #
-#   db/local.sh start    database and Studio, then apply db/migrations/
-#   db/local.sh stop     stop both; the data is kept in a Docker volume
-#   db/local.sh status   what is running, and where
+#   db/local.sh start            database and Studio; says which migrations in
+#                                prisma/migrations/ are not applied yet, and applies none
+#   db/local.sh start --migrate  the same, then apply them (Prisma Migrate)
+#   db/local.sh stop             stop both; the data is kept in a Docker volume
+#   db/local.sh status           what is running, and where
 #
 # Studio is switched off in supabase/config.toml and turned on by this script
 # at every start.
@@ -39,7 +41,13 @@ leftover() { [ -n "$(docker ps -aq --filter "label=com.supabase.cli.project=$PRO
 stop_stack() { quiet cli stop; }
 
 COMMAND="${1:-}"
-[ $# -gt 1 ] && { echo "unknown option: $2" >&2; exit 2; }
+MIGRATE=0
+for arg in "${@:2}"; do
+  case "$arg" in
+    --migrate) [ "$COMMAND" = start ] || { echo "--migrate goes with start" >&2; exit 2; }; MIGRATE=1 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 
 case "$COMMAND" in
   start)
@@ -60,7 +68,20 @@ case "$COMMAND" in
     # The CLI creates its containers with "restart unless stopped", which brings
     # them back whenever Docker starts. Switch that off for this project's containers.
     docker ps -q --filter "label=com.supabase.cli.project=$PROJECT" | xargs docker update --restart=no >/dev/null
-    "$ROOT/db/migrate.sh" --local
+    if [ "$MIGRATE" = 1 ]; then
+      node "$ROOT/scripts/db-migrate.mjs" --local
+    else
+      # Nothing is applied without --migrate; say so when the files are ahead of the database.
+      pending="$(node "$ROOT/scripts/db-migrate.mjs" --local --pending 2>/dev/null | xargs)" || pending="unknown"
+      if [ -z "$pending" ]; then
+        echo "  migrations: all applied"
+      elif [ "$pending" = unknown ]; then
+        echo "  migrations: could not be checked"
+      else
+        echo "  migrations NOT applied: $pending"
+        echo "  apply them with: ./scripts/dev.sh start --migration   (or: npm run db:migrate:local; a production build applies them too)"
+      fi
+    fi
     echo "  database  $DB_URL"
     echo "  Studio    $STUDIO_URL"
     ;;
@@ -83,7 +104,7 @@ case "$COMMAND" in
     fi
     ;;
   *)
-    sed -n '2,16p' "${BASH_SOURCE[0]}"
+    sed -n '2,18p' "${BASH_SOURCE[0]}"
     exit 2
     ;;
 esac

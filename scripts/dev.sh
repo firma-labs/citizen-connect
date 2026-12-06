@@ -15,10 +15,17 @@
 #   (none)            dev server (hot reload) + tailscale serve (tailnet only)
 #   --prod            production build + `next start` — fast, no on-demand compiling or
 #                     reloads; use for phone testing. Code changes need a restart.
+#                     `--production` means the same.
 #   --funnel          expose on the public internet via tailscale funnel
+#   --migration       apply the database migrations (prisma/migrations/, with Prisma
+#                     Migrate) to the local database before the server starts.
+#                     Without it the start-up only says if any are waiting.
+#                     A --prod start applies them anyway: `npm run build` does it
+#                     as its last step, as it does on Vercel.
 #   --no-tailscale    no phone URL (with stop: leave tailscale alone)
 #
-# Options combine, e.g. `./scripts/dev.sh start --prod --funnel`.
+# Options combine and may come before or after the command, e.g.
+# `./scripts/dev.sh --production --funnel --migration start`.
 #
 # Phone URL: https://<this-machine>.<tailnet>.ts.net:8443
 #   - `serve` (default): the phone must be signed in to the same tailnet (Tailscale app).
@@ -30,9 +37,10 @@
 #
 # Local database: PostgreSQL and Studio run as Supabase containers in Docker
 # (supabase/config.toml), so Docker must be running. They are off until `start`
-# brings them up and applies db/migrations/, and they do not start on their own
-# when the Mac or Docker starts. The data is kept between runs. The app does
-# not use the database yet.
+# brings them up, and they do not start on their own when the Mac or Docker
+# starts. The data is kept between runs. The tables come from prisma/migrations/,
+# applied when `--migration` is given or by a production build. The app does not
+# use the database yet.
 #
 # With `start` the Next.js server runs in the foreground.
 
@@ -45,8 +53,10 @@ TS_HTTPS_PORT="${TS_HTTPS_PORT:-8443}"
 USE_FUNNEL=0
 USE_TAILSCALE=1
 PROD=0
+MIGRATE=0
 COMMAND=""
-usage() { sed -n '2,36p' "$0"; }
+# The comment block at the top of this file, up to its first blank line.
+usage() { awk 'NR > 1 { if (/^#/) print; else exit }' "$0"; }
 for arg in "$@"; do
   case "$arg" in
     start|stop)
@@ -55,6 +65,7 @@ for arg in "$@"; do
     --funnel) USE_FUNNEL=1 ;;
     --no-tailscale) USE_TAILSCALE=0 ;;
     --prod|--production) PROD=1 ;;
+    --migration|--migrations|--migrate) MIGRATE=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
   esac
@@ -164,10 +175,17 @@ log_stage "Freeing port $APP_PORT"
 free_app_port || fail_and_stop "port $APP_PORT still in use"
 
 # --- Stage: local database and Studio --------------------------------------------
-log_stage "Starting the local database and Studio"
-DB_STARTED=1
-./db/local.sh start || fail_and_stop "the local database did not start (the reason is printed above)"
-log_ok "local database and Studio are up"
+if [ "$MIGRATE" = 1 ]; then
+  log_stage "Starting the local database and Studio, and applying the migrations"
+  DB_STARTED=1
+  ./db/local.sh start --migrate || fail_and_stop "the local database did not start, or a migration failed (the reason is printed above)"
+  log_ok "local database and Studio are up; migrations applied"
+else
+  log_stage "Starting the local database and Studio"
+  DB_STARTED=1
+  ./db/local.sh start || fail_and_stop "the local database did not start (the reason is printed above)"
+  log_ok "local database and Studio are up"
+fi
 
 # --- Stage: production build (before the phone URL goes live) --------------------
 if [ "$PROD" = 1 ]; then

@@ -21,8 +21,9 @@
 # talks to the database directly and uses none of Supabase's Auth, Realtime,
 # Storage or REST layers.
 #
-# The tables are NOT created by this tool. They live in db/migrations/ and are
-# applied with db/migrate.sh, the same way here, on hosted Supabase and on RDS.
+# The tables are NOT created by this tool. They live in prisma/migrations/ and are
+# applied with Prisma Migrate (scripts/db-migrate.mjs), the same way here, on
+# hosted Supabase and on RDS.
 #
 # Ports are 544xx so this stack can run beside another local Supabase project
 # on the default 543xx ports.
@@ -44,7 +45,7 @@ default_pool_size = 20
 max_client_conn = 100
 
 [db.migrations]
-# supabase/migrations is not used: see db/migrations/ and db/migrate.sh.
+# supabase/migrations is not used: see prisma/migrations/ and scripts/db-migrate.mjs.
 enabled = false
 
 [db.seed]

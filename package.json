@@ -13,6 +13,7 @@
     "phone:prod": "./scripts/dev.sh start --prod",
     "prebuild": "node scripts/copy-vendor.mjs && node scripts/i18n.mjs check && node scripts/i18n.mjs export --build",
     "build": "next build",
+    "postbuild": "node scripts/db-migrate.mjs --if-available",
     "start": "next start -p 4000",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
@@ -21,8 +22,10 @@
     "i18n:import": "node scripts/i18n.mjs import",
     "db:start": "db/local.sh start",
     "db:stop": "db/local.sh stop",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:migrate:local": "node scripts/db-migrate.mjs --local",
+    "db:migrate:status": "node scripts/db-migrate.mjs --status",
     "dev:stop": "./scripts/dev.sh stop",
-    "db:migrate:local": "db/migrate.sh --local",
     "db:proof": "node scripts/db-proof.mts"
   },
   "dependencies": {
@@ -52,6 +55,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "papaparse": "5.7.1",
+    "prisma": "6.19.3",
     "supabase": "2.98.2",
     "tailwindcss": "4.3.3",
     "typescript": "^5"

@@ -10,7 +10,7 @@
 --   the "comparable" flag     so a grievance where one engine failed is left
 --                             out of the field comparison, while its failure still counts
 
-SET search_path = citizen_connect;
+SET LOCAL search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- the shuffle
 

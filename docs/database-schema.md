@@ -1,6 +1,6 @@
 # Citizen Connect: PostgreSQL schema
 
-Design note for the schema in `db/migrations/`. It covers the tables, how each field of today's `Application` record maps onto them, the SQL behind each `Store` method, the acceptance-test and usage reports, deletion, the import of existing records, what the app does not record yet, and the decisions still open.
+Design note for the schema in `prisma/migrations/`. It covers the tables, how each field of today's `Application` record maps onto them, the SQL behind each `Store` method, the acceptance-test and usage reports, deletion, the import of existing records, what the app does not record yet, and the decisions still open.
 
 **Two words for one thing.** The database calls each citizen's submission a *grievance* (`grievances`, `grievance_pages`, `save_grievance` and so on), because the product is a grievance system and a workspace may later take grievances directly from citizens. The app's code and screens still call it an application (the `Application` type, `/api/applications`, the `applications/` folder of the JSON store). The JSON document passed between them is unchanged; only the database's names differ.
 
@@ -10,11 +10,11 @@ This is the schema only. The app still runs on JSON files (local) and Vercel Blo
 
 | Path | What it is |
 |---|---|
-| `db/migrations/001_core.sql` | Offices (workspaces) with their venues, departments and categories; grievances; pages; audit trail; messages; AI readings and usage; the app's database role and row-level security |
-| `db/migrations/002_store_functions.sql` | The SQL behind the `Store` interface |
-| `db/migrations/003_acceptance.sql` | Acceptance logging for PRD §9: per-field scores, acceptable marks, briefings, report views |
-| `db/migrations/004_second_engine.sql` | Only needed when two engines read the same grievance: the shuffle plan, Reading 2 verdicts, the blind view of both readings |
-| `db/migrate.sh` | Applies the files in order, each once, with `psql`. No ORM, no migration tool |
+| `prisma/migrations/20261206000100_core/migration.sql` | Offices (workspaces) with their venues, departments and categories; grievances; pages; audit trail; messages; AI readings and usage; the app's database role and row-level security |
+| `prisma/migrations/20261206000200_store_functions/migration.sql` | The SQL behind the `Store` interface |
+| `prisma/migrations/20261206000300_acceptance/migration.sql` | Acceptance logging for PRD §9: per-field scores, acceptable marks, briefings, report views |
+| `prisma/migrations/20261206000400_second_engine/migration.sql` | Only needed when two engines read the same grievance: the shuffle plan, Reading 2 verdicts, the blind view of both readings |
+| `prisma/schema.prisma`, `scripts/db-migrate.mjs` | Prisma Migrate applies the files in order, each once (`prisma migrate deploy`). The script picks the database and keeps Prisma's bookkeeping table in the `citizen_connect` schema |
 | `db/seed/pilot.sql` | The first office with its 3 venues, 13 departments and 14 categories (generated from `src/lib/reference.ts` and `messages/*.json`) |
 | `db/reports/*.sql` | Ten report queries, one `SELECT` each |
 | `db/maintenance/*.sql` | Delete a test run, delete an office's records, rebuild scores for imported records |
@@ -33,15 +33,23 @@ With the app, through the dev script:
 ```
 
 ```bash
+./scripts/dev.sh start --migration
+```
+
+```bash
 ./scripts/dev.sh stop
 ```
 
-`start` brings up the app, its phone URL, the local database and Supabase Studio (the table browser and SQL editor), and applies the migrations. `stop` shuts all of it down, and so does Ctrl+C in the terminal running `start`: the database and Studio go down with the server. The data is kept between runs. Docker must be running.
+`start` brings up the app, its phone URL, the local database and Supabase Studio (the table browser and SQL editor). It applies the migrations only when `--migration` is given; without it, it lists any migrations in `prisma/migrations/` that the local database does not have yet and applies none. A production start (`--prod`) runs `npm run build`, which applies them as its last step. `stop` shuts all of it down, and so does Ctrl+C in the terminal running `start`: the database and Studio go down with the server. The data is kept between runs. Docker must be running.
 
 Without the app, for work on the schema:
 
 ```bash
 npm run db:start
+```
+
+```bash
+npm run db:migrate:local
 ```
 
 ```bash
@@ -60,11 +68,30 @@ The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` 
 
 The proof script creates its own scratch database on that server, runs everything there and drops it. It needs `psql` on the PATH and a Node version that runs TypeScript directly (22.18 or later; tested on 24.3). `DATABASE_URL=... npm run db:proof` points it at another server.
 
-For any other database (hosted Supabase, Amazon RDS):
+### Migrations with Prisma
 
-```bash
-DATABASE_URL=postgresql://... db/migrate.sh
-```
+Prisma Migrate applies the migrations, the same way as in firm-bz (Prisma 6.19.3, pinned). They run in three places:
+
+| When | What runs |
+|---|---|
+| `npm run build` (and so every Vercel build, and `./scripts/dev.sh start --prod`) | `postbuild` runs `node scripts/db-migrate.mjs --if-available`: it applies to the configured database; with none configured it applies to the local database if that is up; otherwise it skips and the build carries on |
+| `./scripts/dev.sh start --migration` | Applies to the local database before the dev server starts |
+| `npm run db:migrate:local`, or `DIRECT_URL=postgresql://... npm run db:migrate` | By hand, for the local database or any other |
+
+`npm run db:migrate:status` shows what Prisma has recorded as applied.
+
+**Which database.** `DIRECT_URL` if set, otherwise `DATABASE_URL`: the same two names Prisma uses in firm-bz. Migrations create tables and a role, so they need the owner's direct connection, not a pooled one. The app is meant to connect as the restricted role (§3); once it does, `DATABASE_URL` is that role's connection and `DIRECT_URL` is the owner's. No environment has either today, so on Vercel the step prints "skipped" and nothing else changes.
+
+**Where Prisma keeps its record.** The script adds `?schema=citizen_connect` to the address, so Prisma's `_prisma_migrations` table sits in the `citizen_connect` schema and `public` stays empty. Running `npx prisma migrate deploy` directly, without that, still creates every table in `citizen_connect` (each migration sets its schema for itself only), but Prisma's own table then lands in `public`.
+
+**The SQL is written by hand.** `prisma/schema.prisma` has a datasource and no models. Most of this design is in things a Prisma schema cannot describe: row-level security, functions, views, check constraints, grants. So:
+
+- Do not run `prisma migrate dev` or `prisma db push` here. With no models they treat every table as surplus and offer to drop it.
+- Prisma Client is not installed. The app's database layer is still to be written; whether it uses Prisma Client (through raw queries, since the mapping lives in SQL functions) or a plain driver is open.
+
+**Changing the schema.** Add a folder `prisma/migrations/<YYYYMMDDHHMMSS>_<name>/` with a `migration.sql`. Start the file with `SET LOCAL search_path = citizen_connect;` and do not put `BEGIN` or `COMMIT` in it: Prisma sends the file as one unit, so it applies whole or not at all. Never edit a migration that has been applied to a database you keep; Prisma records a checksum of each file.
+
+**A database made before Prisma.** One created with the earlier `db/migrate.sh` has the tables but no Prisma record, so Prisma would try to create them again and stop. Only the local database was in that state, and it was rebuilt. For any other, either drop the `citizen_connect` schema and apply again, or mark the four migrations as applied with `prisma migrate resolve --applied <name>`.
 
 ## 2. Design in brief
 
@@ -557,3 +584,4 @@ Each with a recommendation. None blocks merging the schema.
 14. **Supabase command line tool version.** Decided: it is a development dependency pinned to 2.98.2, the version the config was tested with. Still open: moving to version 3, which needs `[inbucket]` renamed to `[local_smtp]` in `supabase/config.toml`, a re-test of the scripts, and new Docker images. Recommended: not until there is a reason to.
 15. **Validate `letter_date` as a date in the API.** Recommended: yes, a small change in the verify route when the app is switched over.
 16. **Briefing languages.** `briefings` stores English and Marathi text, as the app produces today. An office in another state needs a different second language. Recommended: change to text by language code when the second office's language is known.
+17. **Prisma beyond migrations.** Decided: Prisma Migrate applies the migrations, with the SQL written by hand. Still open: whether the app's database layer uses Prisma Client. It would have to call the SQL functions through raw queries and set the workspace at the start of each transaction, so Prisma models would add little; a plain driver is the smaller option. Recommended: decide when the database layer is written.

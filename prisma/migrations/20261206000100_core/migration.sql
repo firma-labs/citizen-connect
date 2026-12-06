@@ -3,11 +3,12 @@
 -- What the app stores today (the `Application` record in src/lib/types.ts and
 -- the `Store` interface in src/lib/server/store/types.ts), as tables.
 -- Plain PostgreSQL 15 or later: no extensions, nothing specific to Supabase.
--- Run with:  psql -v ON_ERROR_STOP=1 -1 -f db/migrations/001_core.sql
--- or through db/migrate.sh, which applies every file once, in order.
+-- Applied by Prisma Migrate (scripts/db-migrate.mjs), every migration once, in
+-- order. The search path below is set for this migration only, so it must run
+-- as one transaction: Prisma does that; with psql, pass -1.
 
 CREATE SCHEMA IF NOT EXISTS citizen_connect;
-SET search_path = citizen_connect;
+SET LOCAL search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- workspaces
 

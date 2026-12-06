@@ -1,0 +1,20 @@
+// Prisma is used in this project to apply the database migrations
+// (prisma migrate deploy). The migrations in prisma/migrations/ are written by
+// hand as SQL, because most of the design is in things a Prisma schema cannot
+// describe: row-level security, functions, views, check constraints and grants.
+//
+// There are no models here on purpose. Do NOT run `prisma migrate dev` or
+// `prisma db push`: with no models they would see every table as surplus and
+// offer to drop it. To change the schema, add a folder under prisma/migrations/
+// with a migration.sql (see docs/database-schema.md, "Changing the schema").
+//
+// DATABASE_URL is the connection the app uses. DIRECT_URL is the owner's direct
+// connection, which Prisma Migrate uses. scripts/db-migrate.mjs fills both in
+// and adds `?schema=citizen_connect`, so Prisma's own bookkeeping table sits in
+// that schema too and nothing lands in `public`.
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
