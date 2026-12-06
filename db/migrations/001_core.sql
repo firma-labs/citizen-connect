@@ -66,7 +66,7 @@ CREATE TABLE departments (
   PRIMARY KEY (workspace_id, code)
 );
 
--- The subjects an office sorts applications into.
+-- The subjects an office sorts grievances into.
 CREATE TABLE categories (
   workspace_id uuid NOT NULL REFERENCES workspaces (id),
   code        text NOT NULL CHECK (code ~ '^[a-z][a-z0-9_]{1,39}$'),
@@ -76,16 +76,16 @@ CREATE TABLE categories (
   PRIMARY KEY (workspace_id, code)
 );
 
--- ---------------------------------------------------------------- applications
+-- ---------------------------------------------------------------- grievances
 
--- One citizen application. Holds the scan's state, the confirmed record
+-- One citizen grievance. Holds the scan's state, the confirmed record
 -- (what staff verified), routing, deadline and closure. What each AI engine
--- read is in ai_readings; the history is in application_audit.
-CREATE TABLE applications (
+-- read is in ai_readings; the history is in grievance_audit.
+CREATE TABLE grievances (
   workspace_id     uuid NOT NULL REFERENCES workspaces (id),
   token            text NOT NULL CHECK (token ~ '^[A-Z]{2}-[0-9]{4}-[2-9A-HJKMNP-TV-Z]{5}$'),
   venue            text NOT NULL,
-  -- Typed or handwritten. Set on test applications (PRD §9 reports
+  -- Typed or handwritten. Set on test grievances (PRD §9 reports
   -- handwritten letters separately); NULL elsewhere.
   letter_type      text CHECK (letter_type IN ('typed', 'handwritten')),
 
@@ -151,12 +151,12 @@ CREATE TABLE applications (
   row_version  bigint NOT NULL DEFAULT 1,
 
   PRIMARY KEY (workspace_id, token),
-  -- An application can only name its own office's venue, category and department.
+  -- A grievance can only name its own office's venue, category and department.
   FOREIGN KEY (workspace_id, venue) REFERENCES venues (workspace_id, code),
   FOREIGN KEY (workspace_id, category) REFERENCES categories (workspace_id, code),
   FOREIGN KEY (workspace_id, department) REFERENCES departments (workspace_id, code),
 
-  CONSTRAINT applications_verified_all_or_nothing CHECK (
+  CONSTRAINT grievances_verified_all_or_nothing CHECK (
     (verified_at IS NULL
       AND num_nonnulls(verified_by, applicant_name_original, applicant_name_roman, mobile, address, locality, taluka,
                        district, letter_date, subject, language, summary_en, summary_local, category, department,
@@ -167,40 +167,40 @@ CREATE TABLE applications (
     (verified_at IS NOT NULL
       AND num_nonnulls(verified_by, language, summary_en, summary_local, category, department, priority) = 7)
   ),
-  CONSTRAINT applications_archive_all_or_nothing CHECK (
+  CONSTRAINT grievances_archive_all_or_nothing CHECK (
     (archived_at IS NULL AND num_nonnulls(archived_by, archive_reason, archive_note) = 0)
     OR (archived_at IS NOT NULL AND archived_by IS NOT NULL AND archive_reason IS NOT NULL)
   )
 );
 
--- Store.list(): the newest applications of one workspace.
-CREATE INDEX applications_newest ON applications (workspace_id, captured_at DESC, token);
+-- Store.list(): the newest grievances of one workspace.
+CREATE INDEX grievances_newest ON grievances (workspace_id, captured_at DESC, token);
 
 -- ---------------------------------------------------------------- pages
 
 -- Where each page image lives in object storage. The image itself is never in
 -- the database.
-CREATE TABLE application_pages (
+CREATE TABLE grievance_pages (
   workspace_id   uuid NOT NULL,
   token          text NOT NULL,
   page_index     integer NOT NULL CHECK (page_index BETWEEN 0 AND 39),
   storage_key    text NOT NULL,
   content_type   text NOT NULL,
   byte_size      integer NOT NULL CHECK (byte_size > 0),
-  -- The scan this image belongs to (applications.pages_version when it was uploaded).
+  -- The scan this image belongs to (grievances.pages_version when it was uploaded).
   pages_version  integer NOT NULL,
   uploaded_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, token, page_index),
   UNIQUE (workspace_id, storage_key),
-  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
+  FOREIGN KEY (workspace_id, token) REFERENCES grievances (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- audit trail
 
 -- Every status change and every edit to an AI-read field, in order. Append
 -- only: the app role may insert and read, never update or delete (rows go only
--- when their application is deleted).
-CREATE TABLE application_audit (
+-- when their grievance is deleted).
+CREATE TABLE grievance_audit (
   workspace_id uuid NOT NULL,
   token       text NOT NULL,
   seq         integer NOT NULL CHECK (seq >= 1),
@@ -212,17 +212,17 @@ CREATE TABLE application_audit (
   from_value  jsonb,
   to_value    jsonb,
   PRIMARY KEY (workspace_id, token, seq),
-  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
+  FOREIGN KEY (workspace_id, token) REFERENCES grievances (workspace_id, token) ON DELETE CASCADE
 );
 
--- Reports across applications by kind of event (field edits, status changes).
-CREATE INDEX application_audit_by_action ON application_audit (workspace_id, action, at);
+-- Reports across grievances by kind of event (field edits, status changes).
+CREATE INDEX grievance_audit_by_action ON grievance_audit (workspace_id, action, at);
 
 -- ---------------------------------------------------------------- messages to the citizen
 
 -- The record's `sms` list. The channel is WhatsApp now; rows saved before the
 -- switch have no channel and were SMS.
-CREATE TABLE application_messages (
+CREATE TABLE grievance_messages (
   workspace_id uuid NOT NULL,
   token      text NOT NULL,
   seq        integer NOT NULL CHECK (seq >= 1),
@@ -235,14 +235,14 @@ CREATE TABLE application_messages (
   detail     text,
   sent_at    timestamptz NOT NULL,
   PRIMARY KEY (workspace_id, token, seq),
-  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
+  FOREIGN KEY (workspace_id, token) REFERENCES grievances (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- permanent deletes
 
 -- Marker left by a permanent delete, so a phone that still holds the scan
 -- cannot upload it again.
-CREATE TABLE removed_applications (
+CREATE TABLE removed_grievances (
   workspace_id uuid NOT NULL REFERENCES workspaces (id),
   token       text NOT NULL,
   removed_at  timestamptz NOT NULL DEFAULT now(),
@@ -266,7 +266,7 @@ CREATE TABLE ai_read_allowance (
 
 -- ---------------------------------------------------------------- AI readings
 
--- One row per reading of an application by one engine, failed readings
+-- One row per reading of a grievance by one engine, failed readings
 -- included. Today's `extraction` is the current reading at the lowest position.
 CREATE TABLE ai_readings (
   workspace_id      uuid NOT NULL,
@@ -282,7 +282,7 @@ CREATE TABLE ai_readings (
   reader_id         text,
   reasoner_id       text,
   status            text NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
-  -- The reading the application shows at this position. At most one per position.
+  -- The reading the grievance shows at this position. At most one per position.
   is_current        boolean NOT NULL DEFAULT false,
   -- A test run or batch run, so its readings can be reported and deleted together.
   run_label         text,
@@ -304,7 +304,7 @@ CREATE TABLE ai_readings (
   created_at        timestamptz NOT NULL DEFAULT now(),
 
   PRIMARY KEY (workspace_id, id),
-  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, token) REFERENCES grievances (workspace_id, token) ON DELETE CASCADE,
   CONSTRAINT ai_readings_succeeded_is_complete CHECK (
     status <> 'succeeded' OR (reader_output IS NOT NULL AND reasoner_output IS NOT NULL AND finished_at IS NOT NULL)),
   CONSTRAINT ai_readings_failed_says_why CHECK (status <> 'failed' OR error_message IS NOT NULL),
@@ -312,7 +312,7 @@ CREATE TABLE ai_readings (
 );
 
 CREATE UNIQUE INDEX ai_readings_one_current ON ai_readings (workspace_id, token, reading_position) WHERE is_current;
-CREATE INDEX ai_readings_by_application ON ai_readings (workspace_id, token, reading_position, started_at);
+CREATE INDEX ai_readings_by_grievance ON ai_readings (workspace_id, token, reading_position, started_at);
 CREATE INDEX ai_readings_by_run ON ai_readings (workspace_id, run_label) WHERE run_label IS NOT NULL;
 
 -- ---------------------------------------------------------------- AI usage
@@ -324,7 +324,7 @@ CREATE INDEX ai_readings_by_run ON ai_readings (workspace_id, run_label) WHERE r
 -- counts by prices passed to it.
 --
 -- A usage row outlives its reading: deleting the reading (a test run, a
--- citizen's application) detaches the row instead of deleting it, so day-wise
+-- citizen's grievance) detaches the row instead of deleting it, so day-wise
 -- totals stay complete. A detached row holds no citizen data.
 CREATE TABLE ai_usage (
   workspace_id uuid NOT NULL REFERENCES workspaces (id),
@@ -378,10 +378,10 @@ GRANT SELECT ON workspaces TO citizen_connect_app;
 -- An office's lists are changed by an administrator, not by the app's day-to-day role.
 GRANT SELECT ON venues, departments, categories TO citizen_connect_app;
 GRANT SELECT, INSERT, UPDATE, DELETE
-  ON applications, application_pages, removed_applications, ai_read_allowance, ai_readings, ai_usage
+  ON grievances, grievance_pages, removed_grievances, ai_read_allowance, ai_readings, ai_usage
   TO citizen_connect_app;
 -- Append only.
-GRANT SELECT, INSERT ON application_audit, application_messages TO citizen_connect_app;
+GRANT SELECT, INSERT ON grievance_audit, grievance_messages TO citizen_connect_app;
 
 -- Row-level security: a session sees and writes only the rows of the workspace it
 -- set for the transaction. Applies to citizen_connect_app; the owner of the
@@ -400,11 +400,11 @@ $$;
 CALL enable_workspace_isolation('venues');
 CALL enable_workspace_isolation('departments');
 CALL enable_workspace_isolation('categories');
-CALL enable_workspace_isolation('applications');
-CALL enable_workspace_isolation('application_pages');
-CALL enable_workspace_isolation('application_audit');
-CALL enable_workspace_isolation('application_messages');
-CALL enable_workspace_isolation('removed_applications');
+CALL enable_workspace_isolation('grievances');
+CALL enable_workspace_isolation('grievance_pages');
+CALL enable_workspace_isolation('grievance_audit');
+CALL enable_workspace_isolation('grievance_messages');
+CALL enable_workspace_isolation('removed_grievances');
 CALL enable_workspace_isolation('ai_read_allowance');
 CALL enable_workspace_isolation('ai_readings');
 CALL enable_workspace_isolation('ai_usage');

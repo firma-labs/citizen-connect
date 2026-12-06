@@ -4,7 +4,7 @@
 -- psql variables: workspace, run, comparable_only
 SELECT d.engine,
        d.letter_group,
-       count(DISTINCT d.token) AS applications,
+       count(DISTINCT d.token) AS grievances,
        count(*) AS reviewed,
        count(*) FILTER (WHERE d.correct) AS correct,
        round(100.0 * count(*) FILTER (WHERE d.correct) / count(*), 1) AS accuracy_pct

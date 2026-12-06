@@ -6,7 +6,7 @@ Each file is one `SELECT`, run with `psql`. Parameters are psql variables:
 |---|---|
 | `workspace` | The workspace's slug |
 | `run` | The run label; empty for readings that have none |
-| `comparable_only` | `true` = only applications where two readings were scored (the head-to-head set); `false` = every scored reading |
+| `comparable_only` | `true` = only grievances where two readings were scored (the head-to-head set); `false` = every scored reading |
 | `prices` | For the two cost queries: a JSON list of prices, all in one currency (see below) |
 
 ```bash

@@ -1,6 +1,6 @@
--- Usage and cost per application and engine (every reading of it, failed ones
--- included). Covers applications still on record: usage of deleted readings
--- stays in the day-wise totals but no longer belongs to an application.
+-- Usage and cost per grievance and engine (every reading of it, failed ones
+-- included). Covers grievances still on record: usage of deleted readings
+-- stays in the day-wise totals but no longer belongs to a grievance.
 -- psql variables: workspace, run, prices
 WITH price AS (
   SELECT model, coalesce(tier, 'standard') AS tier, per_page, per_mtok_in, per_mtok_out,

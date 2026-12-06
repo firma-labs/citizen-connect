@@ -1,5 +1,5 @@
 -- Readings that failed, per engine. Every finished reading counts, including
--- those of applications left out of the field comparison.
+-- those of grievances left out of the field comparison.
 -- psql variables: workspace, run
 SELECT o.engine, o.readings, o.succeeded, o.failed, o.failed_pct, o.retries, o.avg_seconds
 FROM citizen_connect.ai_reading_outcomes o

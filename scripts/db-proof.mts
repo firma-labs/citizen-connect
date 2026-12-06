@@ -5,7 +5,7 @@
 //   node scripts/db-proof.mts --keep     leave the scratch database in place afterwards
 //
 // It creates a scratch database on that server, applies the migrations with
-// db/migrate.sh, loads mock applications (fictional letters, no real citizen
+// db/migrate.sh, loads mock grievances (fictional letters, no real citizen
 // data) and checks two things:
 //
 //   1. The mapping round-trips. An `Application` document written through the
@@ -342,7 +342,7 @@ const CASES: Case[] = [
   },
   {
     // The engine planned as Reading 1 fails. The other reading is shown alone,
-    // verified as today, and the application is left out of the comparison.
+    // verified as today, and the grievance is left out of the comparison.
     letter: {
       token: "NM-0212-RDWK7", venue: "NM", letterType: "handwritten", pages: 2, capturedAt: "2026-12-02T05:40:00.000Z",
       truth: {
@@ -499,14 +499,14 @@ interface Workspace {
 
 const store = {
   get: (t: Workspace, token: string) =>
-    json<Application | null>(`${asApp(t.id)}SELECT coalesce(citizen_connect.application_doc(:'t', :'token'), 'null'::jsonb);`, { t: t.id, token }),
+    json<Application | null>(`${asApp(t.id)}SELECT coalesce(citizen_connect.grievance_doc(:'t', :'token'), 'null'::jsonb);`, { t: t.id, token }),
   createIfAbsent: (t: Workspace, doc: Application) =>
-    json<Application>(`${asApp(t.id)}SELECT citizen_connect.create_application_if_absent(:'t', :'doc');`, { t: t.id, doc: JSON.stringify(doc) }),
+    json<Application>(`${asApp(t.id)}SELECT citizen_connect.create_grievance_if_absent(:'t', :'doc');`, { t: t.id, doc: JSON.stringify(doc) }),
   version: (t: Workspace, token: string) =>
-    Number(psql(`${asApp(t.id)}SELECT row_version FROM citizen_connect.applications WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token })),
+    Number(psql(`${asApp(t.id)}SELECT row_version FROM citizen_connect.grievances WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token })),
   /** Save against the version read. Returns the new version, or null when someone else saved first. */
   save(t: Workspace, doc: Application, expected: number): number | null {
-    const out = psql(`${asApp(t.id)}SELECT citizen_connect.save_application(:'t', :'doc', :expected);`, { t: t.id, doc: JSON.stringify(doc), expected });
+    const out = psql(`${asApp(t.id)}SELECT citizen_connect.save_grievance(:'t', :'doc', :expected);`, { t: t.id, doc: JSON.stringify(doc), expected });
     return out === "" ? null : Number(out);
   },
   /** Store.update as the app would run it: read, change, save against the version read. */
@@ -518,9 +518,9 @@ const store = {
   putPage: (t: Workspace, token: string, idx: number, bytes: number) =>
     psql(
       `${asApp(t.id)}
-       INSERT INTO citizen_connect.application_pages (workspace_id, token, page_index, storage_key, content_type, byte_size, pages_version)
+       INSERT INTO citizen_connect.grievance_pages (workspace_id, token, page_index, storage_key, content_type, byte_size, pages_version)
        SELECT a.workspace_id, a.token, :idx, :'key', 'image/jpeg', :bytes, a.pages_version
-       FROM citizen_connect.applications a WHERE a.workspace_id = :'t' AND a.token = :'token'
+       FROM citizen_connect.grievances a WHERE a.workspace_id = :'t' AND a.token = :'token'
        ON CONFLICT (workspace_id, token, page_index) DO UPDATE
          SET storage_key = EXCLUDED.storage_key, content_type = EXCLUDED.content_type, byte_size = EXCLUDED.byte_size,
              pages_version = EXCLUDED.pages_version, uploaded_at = now();`,
@@ -541,15 +541,15 @@ const store = {
       { t: t.id, day, user },
     ),
   remove: (t: Workspace, token: string, by: string) =>
-    psql(`${asApp(t.id)}SELECT citizen_connect.remove_application(:'t', :'token', :'by');`, { t: t.id, token, by }).split("\n").filter(Boolean),
+    psql(`${asApp(t.id)}SELECT citizen_connect.remove_grievance(:'t', :'token', :'by');`, { t: t.id, token, by }).split("\n").filter(Boolean),
   wasRemoved: (t: Workspace, token: string) =>
-    psql(`${asApp(t.id)}SELECT EXISTS (SELECT FROM citizen_connect.removed_applications WHERE workspace_id = :'t' AND token = :'token');`, { t: t.id, token }) === "t",
+    psql(`${asApp(t.id)}SELECT EXISTS (SELECT FROM citizen_connect.removed_grievances WHERE workspace_id = :'t' AND token = :'token');`, { t: t.id, token }) === "t",
   list: (t: Workspace, limit: number) =>
     json<Application[]>(
       `${asApp(t.id)}
        SELECT coalesce(jsonb_agg(doc ORDER BY captured_at DESC), '[]'::jsonb)
-       FROM (SELECT a.captured_at, citizen_connect.application_doc(a.workspace_id, a.token) AS doc
-             FROM citizen_connect.applications a WHERE a.workspace_id = :'t'
+       FROM (SELECT a.captured_at, citizen_connect.grievance_doc(a.workspace_id, a.token) AS doc
+             FROM citizen_connect.grievances a WHERE a.workspace_id = :'t'
              ORDER BY a.captured_at DESC LIMIT :limit) q;`,
       { t: t.id, limit },
     ),
@@ -606,7 +606,7 @@ function setUp(): { uat: Workspace; imported: Workspace; other: Workspace } {
   return { uat, imported, other };
 }
 
-// ---------------------------------------------------------------- 1. the application, step by step
+// ---------------------------------------------------------------- 1. the grievance, step by step
 
 interface Loaded {
   c: Case;
@@ -621,8 +621,8 @@ function loadCase(t: Workspace, c: Case): Loaded {
   const doc = newApplication(letter);
   const created = store.createIfAbsent(t, doc);
   if (!same(created, canonical(doc))) throw new Error(`create ${letter.token}: ${firstDiff(canonical(doc), created)}`);
-  // Typed or handwritten is a label on test applications; it is not part of the document.
-  psql(`${asApp(t.id)}UPDATE citizen_connect.applications SET letter_type = :'lt' WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token: letter.token, lt: letter.letterType });
+  // Typed or handwritten is a label on test grievances; it is not part of the document.
+  psql(`${asApp(t.id)}UPDATE citizen_connect.grievances SET letter_type = :'lt' WHERE workspace_id = :'t' AND token = :'token';`, { t: t.id, token: letter.token, lt: letter.letterType });
 
   // Pages arrive one by one (PUT /api/applications/[token]/pages/[idx]).
   for (let i = 0; i < letter.pages; i++) {
@@ -673,7 +673,7 @@ function loadCase(t: Workspace, c: Case): Loaded {
     }
   }
 
-  // runRead's final save: the application now shows the reading staff will verify.
+  // runRead's final save: the grievance now shows the reading staff will verify.
   const readAt = extraction!.read_at;
   doc.status = "read";
   doc.extraction = extraction;
@@ -740,7 +740,7 @@ function loadCase(t: Workspace, c: Case): Loaded {
   return { c, doc, primaryEngine: c.plan[primaryPos], primaryId, secondaryId };
 }
 
-/** Applications outside the comparison: a failed read that was archived, one being read, and an old record. */
+/** Grievances outside the comparison: a failed read that was archived, one being read, and an old record. */
 function loadOthers(t: Workspace): Application[] {
   const failed: Application = {
     ...newApplication({ token: "TH-0212-FAXD8", venue: "TH", letterType: "typed", pages: 1, capturedAt: "2026-12-02T06:50:00.000Z", truth: CASES[0].letter.truth }),
@@ -883,9 +883,9 @@ function main() {
   const v = store.version(uat, first.token);
   const stale = store.save(uat, { ...first, closing_remark: "stale write" }, v - 1);
   check("a save that names a stale version is refused and writes nothing", stale === null && store.version(uat, first.token) === v && same(store.get(uat, first.token), canonical(first)));
-  const shorter = errorOf(`${asApp(uat.id)}SELECT citizen_connect.save_application(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...first, audit: first.audit.slice(0, 2) }) });
+  const shorter = errorOf(`${asApp(uat.id)}SELECT citizen_connect.save_grievance(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...first, audit: first.audit.slice(0, 2) }) });
   check("a save that would shorten the audit trail is rejected", !!shorter && shorter.includes("append-only"), shorter ?? "no error");
-  const tamper = errorOf(`${asApp(uat.id)}DELETE FROM citizen_connect.application_audit WHERE workspace_id = :'t';`, { t: uat.id });
+  const tamper = errorOf(`${asApp(uat.id)}DELETE FROM citizen_connect.grievance_audit WHERE workspace_id = :'t';`, { t: uat.id });
   check("the app role cannot delete or change audit rows", !!tamper && tamper.includes("permission denied"), tamper ?? "no error");
 
   // A reading saved through the document alone (the app as it is today), then a rescan.
@@ -926,15 +926,15 @@ function main() {
   const twin: Application = { ...newApplication({ ...CASES[0].letter, capturedAt: "2026-12-03T04:00:00.000Z" }), captured_by: "MP office staff" };
   const twinBack = store.createIfAbsent(other, twin);
   check("the same token can exist in two offices, each with its own record", same(twinBack, canonical(twin)) && same(store.get(uat, twin.token), canonical(first)));
-  check("the app sees only its own office's applications", store.list(other, 200).length === 1 && store.list(uat, 200).length === 10);
+  check("the app sees only its own office's grievances", store.list(other, 200).length === 1 && store.list(uat, 200).length === 10);
   check("with no office set, the app sees nothing",
-    psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.applications;") === "0" && psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.ai_usage;") === "0");
-  const crossRead = psql(`${asApp(other.id)}SELECT count(*) FROM citizen_connect.application_audit WHERE workspace_id = :'t';`, { t: uat.id });
+    psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.grievances;") === "0" && psql("SET ROLE citizen_connect_app; SELECT count(*) FROM citizen_connect.ai_usage;") === "0");
+  const crossRead = psql(`${asApp(other.id)}SELECT count(*) FROM citizen_connect.grievance_audit WHERE workspace_id = :'t';`, { t: uat.id });
   check("naming another office's id in a query returns nothing", crossRead === "0");
-  const crossWrite = errorOf(`${asApp(other.id)}SELECT citizen_connect.create_application_if_absent(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...twin, token: "PG-0312-CRSS2" }) });
+  const crossWrite = errorOf(`${asApp(other.id)}SELECT citizen_connect.create_grievance_if_absent(:'t', :'doc');`, { t: uat.id, doc: JSON.stringify({ ...twin, token: "PG-0312-CRSS2" }) });
   check("the app cannot write into another office", !!crossWrite && crossWrite.includes("row-level security"), crossWrite ?? "no error");
-  const foreignDept = errorOf(`${asApp(other.id)}UPDATE citizen_connect.applications SET verified_at = now(), verified_by = 'x', language = 'en', summary_en = 's', summary_local = 's', category = 'rail_services', department = 'NMMC', priority = 'normal' WHERE workspace_id = :'t';`, { t: other.id });
-  check("an application cannot be routed to a department its office does not have", !!foreignDept && foreignDept.includes("foreign key"), foreignDept ?? "no error");
+  const foreignDept = errorOf(`${asApp(other.id)}UPDATE citizen_connect.grievances SET verified_at = now(), verified_by = 'x', language = 'en', summary_en = 's', summary_local = 's', category = 'rail_services', department = 'NMMC', priority = 'normal' WHERE workspace_id = :'t';`, { t: other.id });
+  check("a grievance cannot be routed to a department its office does not have", !!foreignDept && foreignDept.includes("foreign key"), foreignDept ?? "no error");
 
   // ---- 5. reports
   console.log("\nReport queries (db/reports/) against the expected figures");
@@ -943,15 +943,15 @@ function main() {
   for (const comparableOnly of [true, false]) {
     const got = report<AccRow>("01_field_accuracy.sql", { ...vars, comparable_only: comparableOnly });
     const want = tally(scores.filter((s) => s.comparable || !comparableOnly), (s) => `${s.engine}|${s.field}`, (s) => s.correct);
-    check(`01 accuracy per field and engine (${comparableOnly ? "comparable applications" : "every scored reading"}): ${got.length} rows`,
+    check(`01 accuracy per field and engine (${comparableOnly ? "comparable grievances" : "every scored reading"}): ${got.length} rows`,
       got.length === Object.keys(want).length && got.every((r) => same(want[`${r.engine}|${r.field}`], [r.reviewed, r.correct]) && Math.abs(r.accuracy_pct - (100 * r.correct) / r.reviewed) < 0.051));
   }
-  interface PosRow { engine: string; reading_position: number; field_kind: string; applications: number; reviewed: number; correct: number }
+  interface PosRow { engine: string; reading_position: number; field_kind: string; grievances: number; reviewed: number; correct: number }
   const byPos = report<PosRow>("02_accuracy_by_position.sql", { ...vars, comparable_only: true });
   const wantPos = tally(scores.filter((s) => s.comparable), (s) => `${s.engine}|${s.position}|${s.kind}`, (s) => s.correct);
   check(`02 accuracy by reading position: ${byPos.length} rows`,
     byPos.length === Object.keys(wantPos).length && byPos.every((r) => same(wantPos[`${r.engine}|${r.reading_position}|${r.field_kind}`], [r.reviewed, r.correct])));
-  interface GroupRow { engine: string; letter_group: string; applications: number; reviewed: number; correct: number; accuracy_pct: number }
+  interface GroupRow { engine: string; letter_group: string; grievances: number; reviewed: number; correct: number; accuracy_pct: number }
   const byGroup = report<GroupRow>("03_accuracy_by_letter_group.sql", { ...vars, comparable_only: false });
   const wantGroup = tally(scores.filter((s) => s.kind !== "generated"), (s) => `${s.engine}|${s.group}`, (s) => s.correct);
   check(`03 accuracy by kind of letter (typed_mr, typed_en, handwritten): ${byGroup.length} rows`,
@@ -968,7 +968,7 @@ function main() {
     usageLog.push({ ...usage[0], engine, at: briefAt, run: RUN, token: null });
     const id = psql(`${asApp(uat.id)}SELECT citizen_connect.record_briefing(:'t', :'b');`, {
       t: uat.id,
-      b: JSON.stringify({ request_id: requestId, position: i + 1, engine, briefer_id: engine, status: "succeeded", run_label: RUN, requested_by: "9876543210", started_at: briefAt, finished_at: plusMs(briefAt, 9000), duration_ms: 9000, en: "• 9 applications received.", mr: "• ९ अर्ज आले.", usage }),
+      b: JSON.stringify({ request_id: requestId, position: i + 1, engine, briefer_id: engine, status: "succeeded", run_label: RUN, requested_by: "9876543210", started_at: briefAt, finished_at: plusMs(briefAt, 9000), duration_ms: 9000, en: "• 9 grievances received.", mr: "• ९ अर्ज आले.", usage }),
     });
     psql(`${asApp(uat.id)}INSERT INTO citizen_connect.briefing_marks (workspace_id, briefing_id, acceptable, reviewed_by) VALUES (:'t', :id, :ok, :'by');`, { t: uat.id, id, ok: engine === CLAUDE, by: REVIEWER });
   }
@@ -998,7 +998,7 @@ function main() {
 
   interface FailRow { engine: string; readings: number; succeeded: number; failed: number; failed_pct: number; retries: number }
   const fail = report<FailRow>("06_failure_rate.sql", vars);
-  check("06 failure rate in the run: Claude 0 of 6, Sarvam 1 of 6 (16.7%), although that application is out of the comparison",
+  check("06 failure rate in the run: Claude 0 of 6, Sarvam 1 of 6 (16.7%), although that grievance is out of the comparison",
     same(fail.map((r) => [r.engine, r.readings, r.succeeded, r.failed, r.failed_pct, r.retries]), [[CLAUDE, 6, 6, 0, 0, 0], [SARVAM, 6, 5, 1, 16.7, 1]]), stable(fail));
   const failNoRun = report<FailRow>("06_failure_rate.sql", { workspace: uat.slug, run: "" });
   check("06 outside any run: the one failed Claude reading is counted (the mock reading has its own line)",
@@ -1029,13 +1029,13 @@ function main() {
     unpriced.filter((r) => r.engine === SARVAM).every((r) => r.unpriced_models === `${SARVAM_LLM} (standard)`) && unpriced.filter((r) => r.engine === CLAUDE).every((r) => r.unpriced_models === null));
 
   interface AppCostRow { token: string; engine: string; readings: number; pages: number; input_tokens: number; output_tokens: number; cost: number }
-  const byApp = report<AppCostRow>("08_usage_cost_by_application.sql", { ...costVars, run: RUN });
+  const byApp = report<AppCostRow>("08_usage_cost_by_grievance.sql", { ...costVars, run: RUN });
   const wantByApp: Record<string, number> = {};
   for (const u of usageLog) if (u.token && u.run === RUN) wantByApp[`${u.token}|${u.engine}`] = (wantByApp[`${u.token}|${u.engine}`] ?? 0) + priceOf(u);
-  check(`08 cost per application and engine: ${byApp.length} rows`,
+  check(`08 cost per grievance and engine: ${byApp.length} rows`,
     byApp.length === Object.keys(wantByApp).length && byApp.every((r) => round2(wantByApp[`${r.token}|${r.engine}`]) === r.cost), stable(byApp));
 
-  interface PrdRow { letter_group: string; applications: number; fields_reviewed: number; fields_accepted: number; extraction_pct: number; briefs_reviewed: number; brief_pct: number; recommendations_reviewed: number; recommendation_pct: number }
+  interface PrdRow { letter_group: string; grievances: number; fields_reviewed: number; fields_accepted: number; extraction_pct: number; briefs_reviewed: number; brief_pct: number; recommendations_reviewed: number; recommendation_pct: number }
   const prd = report<PrdRow>("09_prd_acceptance.sql", vars);
   const wantPrd = tally(primaryScores.filter((s) => s.kind !== "generated"), (s) => s.group, (s) => s.correct);
   const prdMarks = (group: string, i: 0 | 1) => {
@@ -1046,8 +1046,8 @@ function main() {
     prd.length === Object.keys(wantPrd).length &&
       prd.every((r) => same(wantPrd[r.letter_group], [r.fields_reviewed, r.fields_accepted]) && same(prdMarks(r.letter_group, 0), [r.briefs_reviewed, Math.round((r.brief_pct * r.briefs_reviewed) / 100)]) && same(prdMarks(r.letter_group, 1), [r.recommendations_reviewed, Math.round((r.recommendation_pct * r.recommendations_reviewed) / 100)])),
     stable(prd));
-  console.log("\n      kind of letter   applications   fields accepted   extraction   briefs ok   recommendation ok");
-  for (const r of prd) console.log(`      ${r.letter_group.padEnd(16)} ${String(r.applications).padStart(12)} ${`${r.fields_accepted} of ${r.fields_reviewed}`.padStart(17)} ${`${r.extraction_pct}%`.padStart(12)} ${`${r.brief_pct}%`.padStart(11)} ${`${r.recommendation_pct}%`.padStart(19)}`);
+  console.log("\n      kind of letter     grievances   fields accepted   extraction   briefs ok   recommendation ok");
+  for (const r of prd) console.log(`      ${r.letter_group.padEnd(16)} ${String(r.grievances).padStart(12)} ${`${r.fields_accepted} of ${r.fields_reviewed}`.padStart(17)} ${`${r.extraction_pct}%`.padStart(12)} ${`${r.brief_pct}%`.padStart(11)} ${`${r.recommendation_pct}%`.padStart(19)}`);
   console.log("");
 
   // The shuffle plan.
@@ -1056,19 +1056,19 @@ function main() {
       psql(`${asApp(uat.id)}INSERT INTO citizen_connect.reading_assignments (workspace_id, run_label, token, reading_position, engine) VALUES (:'t', :'run', :'token', :pos, :'engine');`, { t: uat.id, run: RUN, token: c.letter.token, pos: i + 1, engine });
     }
   }
-  const balance = report<{ letter_type: string; reading_position: number; engine: string; applications: number }>("10_shuffle_balance.sql", vars);
+  const balance = report<{ letter_type: string; reading_position: number; engine: string; grievances: number }>("10_shuffle_balance.sql", vars);
   check("10 the shuffle is balanced: each engine is Reading 1 for 2 typed and 1 handwritten letter",
-    same(balance.filter((r) => r.reading_position === 1).map((r) => [r.letter_type, r.engine, r.applications]), [["handwritten", CLAUDE, 1], ["handwritten", SARVAM, 1], ["typed", CLAUDE, 2], ["typed", SARVAM, 2]]), stable(balance));
+    same(balance.filter((r) => r.reading_position === 1).map((r) => [r.letter_type, r.engine, r.grievances]), [["handwritten", CLAUDE, 1], ["handwritten", SARVAM, 1], ["typed", CLAUDE, 2], ["typed", SARVAM, 2]]), stable(balance));
 
   // ---- 6. what the browser receives
   console.log("\nKeeping the engine out of what the browser receives");
-  const blind = psql(`${asApp(uat.id)}SELECT citizen_connect.application_readings_doc(:'t', 'PG-0112-WATR2');`, { t: uat.id });
+  const blind = psql(`${asApp(uat.id)}SELECT citizen_connect.grievance_readings_doc(:'t', 'PG-0112-WATR2');`, { t: uat.id });
   const blindDocs = JSON.parse(blind) as { position: number; status: string }[];
   check("both readings come back by position, with no engine, model, timing or run in the text",
     same(blindDocs.map((r) => [r.position, r.status]), [[1, "succeeded"], [2, "succeeded"]]) && !/anthropic|claude|sarvam|timings|engine|uat-1/i.test(blind));
-  const revealed = json<{ position: number; engine: string }[]>(`SELECT citizen_connect.application_readings_doc(:'t', 'PG-0112-WATR2', true);`, { t: uat.id });
+  const revealed = json<{ position: number; engine: string }[]>(`SELECT citizen_connect.grievance_readings_doc(:'t', 'PG-0112-WATR2', true);`, { t: uat.id });
   check("the report can ask for the engines by name", same(revealed.map((r) => [r.position, r.engine]), [[1, CLAUDE], [2, SARVAM]]));
-  const alone = JSON.parse(psql(`${asApp(uat.id)}SELECT citizen_connect.application_readings_doc(:'t', 'NM-0212-RDWK7');`, { t: uat.id })) as { position: number; status: string; reader: unknown }[];
+  const alone = JSON.parse(psql(`${asApp(uat.id)}SELECT citizen_connect.grievance_readings_doc(:'t', 'NM-0212-RDWK7');`, { t: uat.id })) as { position: number; status: string; reader: unknown }[];
   check("where one engine failed: its position says failed and nothing else, and the other reading stands alone",
     same(alone.map((r) => [r.position, r.status, r.reader === null]), [[1, "failed", true], [2, "succeeded", false]]) && same(store.get(uat, "NM-0212-RDWK7")?.extraction?.engine, { reader: CLAUDE, reasoner: CLAUDE }));
   const unjudged = errorOf(`${asApp(uat.id)}SELECT citizen_connect.record_secondary_review(:'t', :id, 'x', '{}'::jsonb);`, { t: uat.id, id: loaded[0].secondaryId! });
@@ -1077,7 +1077,7 @@ function main() {
   // ---- 7. deletion
   console.log("\nDeletion");
   const keys = store.remove(uat, "TH-0212-FAXD8", STAFF);
-  check("Store.remove deletes the application, returns its page keys and leaves the marker",
+  check("Store.remove deletes the grievance, returns its page keys and leaves the marker",
     same(keys, [`${uat.id}/pages/TH-0212-FAXD8/0`]) && store.get(uat, "TH-0212-FAXD8") === null && store.wasRemoved(uat, "TH-0212-FAXD8") && !store.wasRemoved(uat, "PG-0112-WATR2"));
   check("its usage counts are still in the day-wise totals", same(dayRows(report<CostRow>("07_usage_cost_by_day.sql", costVars)), wantByDay()));
 
@@ -1091,18 +1091,18 @@ function main() {
   check("before deleting the run: 12 readings, 199 scores, 22 marks, 2 briefings, 12 plan rows", same(tablesWithRun(), [12, 199, 22, 2, 12]), stable(tablesWithRun()));
   psqlFile("db/maintenance/delete_test_run.sql", { workspace: uat.slug, run: RUN, delete_usage: false });
   check("delete_test_run.sql removes the run's readings, scores, marks, briefings and plan", same(tablesWithRun(), [0, 0, 0, 0, 0]), stable(tablesWithRun()));
-  check("the applications remain, with their confirmed records", store.list(uat, 200).length === 9 && same(store.get(uat, first.token), canonical({ ...first, extraction: null })));
+  check("the grievances remain, with their confirmed records", store.list(uat, 200).length === 9 && same(store.get(uat, first.token), canonical({ ...first, extraction: null })));
   check("day-wise usage and cost are unchanged (counts kept, detached from the deleted readings)",
     same(dayRows(report<CostRow>("07_usage_cost_by_day.sql", costVars)), wantByDay()) && count("citizen_connect.ai_usage WHERE workspace_id = :'t' AND reading_id IS NOT NULL", { t: uat.id }) === 0);
 
-  const importedBefore = [count("citizen_connect.applications WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })];
+  const importedBefore = [count("citizen_connect.grievances WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })];
   const keyList = psqlFile("db/maintenance/delete_workspace_data.sql", { workspace: uat.slug, delete_usage: true });
-  const left = ["applications", "application_pages", "application_audit", "application_messages", "removed_applications", "ai_read_allowance", "ai_readings", "ai_usage", "briefings", "reading_field_scores", "reading_marks", "briefing_marks", "reading_assignments"]
+  const left = ["grievances", "grievance_pages", "grievance_audit", "grievance_messages", "removed_grievances", "ai_read_allowance", "ai_readings", "ai_usage", "briefings", "reading_field_scores", "reading_marks", "briefing_marks", "reading_assignments"]
     .map((tbl) => count(`citizen_connect.${tbl} WHERE workspace_id = :'t'`, { t: uat.id }));
   check("delete_workspace_data.sql lists the page images to delete from object storage", keyList.includes(`${uat.id}/pages/PG-0212-BBTY6/2`));
   check("and leaves nothing of that office in any table (its lists of venues and departments stay)", left.every((n) => n === 0) && count("citizen_connect.departments WHERE workspace_id = :'t'", { t: uat.id }) === 13, stable(left));
   check("the other offices are untouched",
-    same([count("citizen_connect.applications WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })], importedBefore) && store.list(other, 200).length === 1);
+    same([count("citizen_connect.grievances WHERE workspace_id = :'t'", { t: imported.id }), count("citizen_connect.reading_field_scores WHERE workspace_id = :'t'", { t: imported.id })], importedBefore) && store.list(other, 200).length === 1);
 }
 
 /** Twelve requests at the same moment for five slots: exactly five may succeed. */

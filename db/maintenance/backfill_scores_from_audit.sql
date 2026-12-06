@@ -1,4 +1,4 @@
--- For applications imported from the JSON store: rebuild the per-field scores
+-- For grievances imported from the JSON store: rebuild the per-field scores
 -- of the reading staff verified from the audit trail. A field with a
 -- "field_edited" entry written at verification was edited (the entry holds the
 -- confirmed value); every other field was accepted as read.
@@ -12,13 +12,13 @@ SELECT a.workspace_id, r.id, f.field, f.value,
        f.confidence,
        CASE WHEN e.seq IS NULL THEN 'accepted' ELSE 'edited' END,
        a.verified_by, a.verified_at
-FROM citizen_connect.applications a
+FROM citizen_connect.grievances a
 JOIN citizen_connect.ai_readings r
   ON r.workspace_id = a.workspace_id AND r.token = a.token AND r.reading_position = 1 AND r.is_current
 CROSS JOIN LATERAL citizen_connect.reading_field_values(r.reader_output, r.reasoner_output) f
 LEFT JOIN LATERAL (
   SELECT e.seq, e.to_value
-  FROM citizen_connect.application_audit e
+  FROM citizen_connect.grievance_audit e
   WHERE e.workspace_id = a.workspace_id AND e.token = a.token
     AND e.action = 'field_edited' AND e.field = f.field AND e.at = a.verified_at
   ORDER BY e.seq DESC

@@ -1,14 +1,14 @@
 -- Citizen Connect: the SQL behind the `Store` interface.
 --
--- The app reads and writes an application as one JSON document (the
+-- The app reads and writes a grievance as one JSON document (the
 -- `Application` type). These functions are the only place that knows how that
 -- document maps onto the tables, so the app's store, the import of existing
 -- JSON records and the tests all use the same mapping.
 --
---   application_doc               Store.get, Store.list
---   create_application_if_absent  Store.createIfAbsent, and the import
---   save_application              Store.update
---   remove_application            Store.remove
+--   grievance_doc               Store.get, Store.list
+--   create_grievance_if_absent  Store.createIfAbsent, and the import
+--   save_grievance              Store.update
+--   remove_grievance            Store.remove
 --   take_ai_read                  Store.takeAiRead
 --   record_ai_reading             a reading with its usage and failure details
 --                                 (more than the document can carry)
@@ -33,10 +33,10 @@ $$;
 
 -- ---------------------------------------------------------------- read
 
--- The application as the `Application` document, or NULL if there is none.
+-- The grievance as the `Application` document, or NULL if there is none.
 -- Optional keys are always present in their empty form (pages_version 0,
 -- archived null, and so on).
-CREATE FUNCTION application_doc(p_workspace uuid, p_token text) RETURNS jsonb
+CREATE FUNCTION grievance_doc(p_workspace uuid, p_token text) RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -100,7 +100,7 @@ AS $$
                || CASE WHEN m.channel IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('channel', m.channel) END
                || CASE WHEN m.detail IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('detail', m.detail) END
                ORDER BY m.seq)
-      FROM application_messages m WHERE m.workspace_id = a.workspace_id AND m.token = a.token), '[]'::jsonb),
+      FROM grievance_messages m WHERE m.workspace_id = a.workspace_id AND m.token = a.token), '[]'::jsonb),
     'audit', coalesce((
       SELECT jsonb_agg(
                jsonb_build_object('at', iso(e.at), 'by', e.actor, 'action', e.action)
@@ -108,20 +108,20 @@ AS $$
                || CASE WHEN e.from_value IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('from', e.from_value) END
                || CASE WHEN e.to_value IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('to', e.to_value) END
                ORDER BY e.seq)
-      FROM application_audit e WHERE e.workspace_id = a.workspace_id AND e.token = a.token), '[]'::jsonb),
+      FROM grievance_audit e WHERE e.workspace_id = a.workspace_id AND e.token = a.token), '[]'::jsonb),
     'archived', CASE WHEN a.archived_at IS NULL THEN NULL ELSE jsonb_build_object(
       'at', iso(a.archived_at), 'by', a.archived_by, 'reason', a.archive_reason, 'note', a.archive_note) END,
     'updated_at', iso(a.updated_at))
-  FROM applications a
+  FROM grievances a
   WHERE a.workspace_id = p_workspace AND a.token = p_token
 $$;
 
 -- ---------------------------------------------------------------- write
 
 -- Writes a whole `Application` document onto a row that already exists and is
--- locked by the caller. Internal: called by save_application and
--- create_application_if_absent.
-CREATE FUNCTION write_application(p_workspace uuid, p_doc jsonb) RETURNS void
+-- locked by the caller. Internal: called by save_grievance and
+-- create_grievance_if_absent.
+CREATE FUNCTION write_grievance(p_workspace uuid, p_doc jsonb) RETURNS void
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -136,7 +136,7 @@ DECLARE
   cur_read_at timestamptz;
   x_read_at   timestamptz;
 BEGIN
-  UPDATE applications SET
+  UPDATE grievances SET
     venue            = p_doc ->> 'venue',
     captured_at      = (p_doc ->> 'captured_at')::timestamptz,
     captured_by      = p_doc ->> 'captured_by',
@@ -185,17 +185,17 @@ BEGIN
   WHERE workspace_id = p_workspace AND token = v_token;
 
   IF v_verified AND (p_doc ->> 'verified_at') IS NULL THEN
-    RAISE EXCEPTION 'application %: verified details without verified_at', v_token USING ERRCODE = '23514';
+    RAISE EXCEPTION 'grievance %: verified details without verified_at', v_token USING ERRCODE = '23514';
   END IF;
 
   -- Audit trail: append what is new. It can never get shorter.
-  SELECT count(*) INTO n_have FROM application_audit WHERE workspace_id = p_workspace AND token = v_token;
+  SELECT count(*) INTO n_have FROM grievance_audit WHERE workspace_id = p_workspace AND token = v_token;
   n_doc := CASE WHEN jsonb_typeof(p_doc -> 'audit') = 'array' THEN jsonb_array_length(p_doc -> 'audit') ELSE 0 END;
   IF n_doc < n_have THEN
-    RAISE EXCEPTION 'application %: the audit trail is append-only (% entries stored, % given)', v_token, n_have, n_doc
+    RAISE EXCEPTION 'grievance %: the audit trail is append-only (% entries stored, % given)', v_token, n_have, n_doc
       USING ERRCODE = '23514';
   END IF;
-  INSERT INTO application_audit (workspace_id, token, seq, at, actor, action, field, from_value, to_value)
+  INSERT INTO grievance_audit (workspace_id, token, seq, at, actor, action, field, from_value, to_value)
   SELECT p_workspace, v_token, n, (e ->> 'at')::timestamptz, e ->> 'by', e ->> 'action', e ->> 'field',
          CASE WHEN e ? 'from' THEN e -> 'from' END,
          CASE WHEN e ? 'to' THEN e -> 'to' END
@@ -203,13 +203,13 @@ BEGIN
   WHERE n > n_have;
 
   -- Messages to the citizen: the same rule.
-  SELECT count(*) INTO n_have FROM application_messages WHERE workspace_id = p_workspace AND token = v_token;
+  SELECT count(*) INTO n_have FROM grievance_messages WHERE workspace_id = p_workspace AND token = v_token;
   n_doc := CASE WHEN jsonb_typeof(p_doc -> 'sms') = 'array' THEN jsonb_array_length(p_doc -> 'sms') ELSE 0 END;
   IF n_doc < n_have THEN
-    RAISE EXCEPTION 'application %: the message log is append-only (% stored, % given)', v_token, n_have, n_doc
+    RAISE EXCEPTION 'grievance %: the message log is append-only (% stored, % given)', v_token, n_have, n_doc
       USING ERRCODE = '23514';
   END IF;
-  INSERT INTO application_messages (workspace_id, token, seq, channel, recipient, language, body, provider, status, detail, sent_at)
+  INSERT INTO grievance_messages (workspace_id, token, seq, channel, recipient, language, body, provider, status, detail, sent_at)
   SELECT p_workspace, v_token, n, m ->> 'channel', m ->> 'to', m ->> 'language', m ->> 'body', m ->> 'provider',
          m ->> 'status', m ->> 'detail', (m ->> 'at')::timestamptz
   FROM jsonb_array_elements(CASE WHEN n_doc > 0 THEN p_doc -> 'sms' ELSE '[]'::jsonb END) WITH ORDINALITY AS t (m, n)
@@ -224,7 +224,7 @@ BEGIN
   LIMIT 1;
 
   IF jsonb_typeof(x) IS DISTINCT FROM 'object' THEN
-    -- No extraction (new application, or a rescan): nothing read from earlier pages is current any more.
+    -- No extraction (new grievance, or a rescan): nothing read from earlier pages is current any more.
     UPDATE ai_readings SET is_current = false
     WHERE workspace_id = p_workspace AND token = v_token AND is_current;
   ELSE
@@ -248,26 +248,26 @@ BEGIN
 END
 $$;
 
--- Store.createIfAbsent: insert the application unless the token exists, and
+-- Store.createIfAbsent: insert the grievance unless the token exists, and
 -- return what is stored either way. Safe to call twice at the same moment: the
 -- primary key lets exactly one insert through.
-CREATE FUNCTION create_application_if_absent(p_workspace uuid, p_doc jsonb) RETURNS jsonb
+CREATE FUNCTION create_grievance_if_absent(p_workspace uuid, p_doc jsonb) RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
 DECLARE
   v_inserted integer;
 BEGIN
-  INSERT INTO applications (workspace_id, token, venue, captured_at, page_count, status, updated_at, row_version)
+  INSERT INTO grievances (workspace_id, token, venue, captured_at, page_count, status, updated_at, row_version)
   VALUES (p_workspace, p_doc ->> 'token', p_doc ->> 'venue', (p_doc ->> 'captured_at')::timestamptz,
           (p_doc ->> 'page_count')::integer, p_doc ->> 'status',
           coalesce((p_doc ->> 'updated_at')::timestamptz, now()), 0)
   ON CONFLICT (workspace_id, token) DO NOTHING;
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
   IF v_inserted = 1 THEN
-    PERFORM write_application(p_workspace, p_doc);
+    PERFORM write_grievance(p_workspace, p_doc);
   END IF;
-  RETURN application_doc(p_workspace, p_doc ->> 'token');
+  RETURN grievance_doc(p_workspace, p_doc ->> 'token');
 END
 $$;
 
@@ -276,8 +276,8 @@ $$;
 --                       moved on since, nothing is written and NULL comes back:
 --                       read again and re-apply the change.
 --                       NULL = save regardless (the caller holds the row lock).
--- Returns the new row_version. Raises no_data_found if the application is gone.
-CREATE FUNCTION save_application(p_workspace uuid, p_doc jsonb, p_expected_version bigint DEFAULT NULL) RETURNS bigint
+-- Returns the new row_version. Raises no_data_found if the grievance is gone.
+CREATE FUNCTION save_grievance(p_workspace uuid, p_doc jsonb, p_expected_version bigint DEFAULT NULL) RETURNS bigint
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -285,34 +285,34 @@ DECLARE
   v_version bigint;
 BEGIN
   SELECT row_version INTO v_version
-  FROM applications
+  FROM grievances
   WHERE workspace_id = p_workspace AND token = p_doc ->> 'token'
   FOR UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'application % not found', p_doc ->> 'token' USING ERRCODE = 'no_data_found';
+    RAISE EXCEPTION 'grievance % not found', p_doc ->> 'token' USING ERRCODE = 'no_data_found';
   END IF;
   IF p_expected_version IS NOT NULL AND v_version <> p_expected_version THEN
     RETURN NULL;
   END IF;
-  PERFORM write_application(p_workspace, p_doc);
+  PERFORM write_grievance(p_workspace, p_doc);
   RETURN v_version + 1;
 END
 $$;
 
--- Store.remove: leave the marker, delete the application and everything under
+-- Store.remove: leave the marker, delete the grievance and everything under
 -- it, and hand back the storage keys of its page images so the caller can
 -- delete them from object storage.
-CREATE FUNCTION remove_application(p_workspace uuid, p_token text, p_by text) RETURNS SETOF text
+CREATE FUNCTION remove_grievance(p_workspace uuid, p_token text, p_by text) RETURNS SETOF text
 LANGUAGE plpgsql
 SET search_path = citizen_connect, pg_temp
 AS $$
 BEGIN
-  INSERT INTO removed_applications (workspace_id, token, removed_by)
+  INSERT INTO removed_grievances (workspace_id, token, removed_by)
   VALUES (p_workspace, p_token, p_by)
   ON CONFLICT (workspace_id, token) DO NOTHING;
   RETURN QUERY
-    DELETE FROM application_pages WHERE workspace_id = p_workspace AND token = p_token RETURNING storage_key;
-  DELETE FROM applications WHERE workspace_id = p_workspace AND token = p_token;
+    DELETE FROM grievance_pages WHERE workspace_id = p_workspace AND token = p_token RETURNING storage_key;
+  DELETE FROM grievances WHERE workspace_id = p_workspace AND token = p_token;
 END
 $$;
 
@@ -358,7 +358,7 @@ $$;
 
 -- Record one reading with what the `Application` document cannot carry: a
 -- failure, the run label, the position, and the pages and tokens it used.
--- A succeeded reading of the application's current pages becomes the current
+-- A succeeded reading of the grievance's current pages becomes the current
 -- reading at its position; a failed one is kept as history and counted.
 --
 -- p_reading:
@@ -384,9 +384,9 @@ DECLARE
   v_current   boolean;
 BEGIN
   SELECT pages_version INTO v_app_pages
-  FROM applications WHERE workspace_id = p_workspace AND token = p_token FOR UPDATE;
+  FROM grievances WHERE workspace_id = p_workspace AND token = p_token FOR UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'application % not found', p_token USING ERRCODE = 'no_data_found';
+    RAISE EXCEPTION 'grievance % not found', p_token USING ERRCODE = 'no_data_found';
   END IF;
   v_pages := coalesce((p_reading ->> 'pages_version')::integer, v_app_pages);
   -- A reading of pages that were rescanned meanwhile is kept, but is not current.

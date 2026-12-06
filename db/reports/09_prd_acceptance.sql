@@ -6,7 +6,7 @@
 -- psql variables: workspace, run
 WITH fields AS (
   SELECT d.letter_group,
-         count(DISTINCT d.token) AS applications,
+         count(DISTINCT d.token) AS grievances,
          count(*) AS fields_reviewed,
          count(*) FILTER (WHERE d.outcome = 'accepted') AS fields_accepted
   FROM citizen_connect.field_score_details d
@@ -32,7 +32,7 @@ WITH fields AS (
   GROUP BY m.letter_group
 )
 SELECT f.letter_group,
-       f.applications,
+       f.grievances,
        f.fields_reviewed,
        f.fields_accepted,
        round(100.0 * f.fields_accepted / f.fields_reviewed, 1) AS extraction_pct,

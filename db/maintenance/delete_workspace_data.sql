@@ -20,15 +20,15 @@ SELECT id AS workspace_id FROM citizen_connect.workspaces WHERE slug = :'workspa
 \endif
 
 \echo 'Page images to delete from object storage:'
-SELECT storage_key FROM citizen_connect.application_pages WHERE workspace_id = :'workspace_id' ORDER BY storage_key;
+SELECT storage_key FROM citizen_connect.grievance_pages WHERE workspace_id = :'workspace_id' ORDER BY storage_key;
 
--- Applications, and with them pages, audit trail, messages, readings, scores,
+-- Grievances, and with them pages, audit trail, messages, readings, scores,
 -- marks and shuffle plans.
-DELETE FROM citizen_connect.applications WHERE workspace_id = :'workspace_id';
+DELETE FROM citizen_connect.grievances WHERE workspace_id = :'workspace_id';
 -- Briefings, with their marks.
 DELETE FROM citizen_connect.briefings WHERE workspace_id = :'workspace_id';
 -- Markers of earlier permanent deletes (token and staff name).
-DELETE FROM citizen_connect.removed_applications WHERE workspace_id = :'workspace_id';
+DELETE FROM citizen_connect.removed_grievances WHERE workspace_id = :'workspace_id';
 -- The staff AI allowance (keyed by staff mobile number).
 DELETE FROM citizen_connect.ai_read_allowance WHERE workspace_id = :'workspace_id';
 

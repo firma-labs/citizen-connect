@@ -1,20 +1,20 @@
 -- Citizen Connect: a second AI engine read beside the first (the blind
 -- comparison during acceptance testing).
 --
--- Used only when two engines read the same application. The tables of
--- 001 to 003 already hold any number of readings per application; this file
+-- Used only when two engines read the same grievance. The tables of
+-- 001 to 003 already hold any number of readings per grievance; this file
 -- adds what only a comparison needs:
 --   reading_assignments       which engine is Reading 1 and Reading 2, fixed before testing
 --   the Reading 2 verdicts    matched, also_acceptable, wrong
---   application_readings_doc  both readings for the screen, without engine names
---   the "comparable" flag     so an application where one engine failed is left
+--   grievance_readings_doc  both readings for the screen, without engine names
+--   the "comparable" flag     so a grievance where one engine failed is left
 --                             out of the field comparison, while its failure still counts
 
 SET search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- the shuffle
 
--- The plan for a run: which engine reads each application at which position.
+-- The plan for a run: which engine reads each grievance at which position.
 -- Written once, before the run starts (the balanced shuffle), then only read.
 CREATE TABLE reading_assignments (
   workspace_id      uuid NOT NULL,
@@ -24,7 +24,7 @@ CREATE TABLE reading_assignments (
   engine            text NOT NULL,
   PRIMARY KEY (workspace_id, run_label, token, reading_position),
   UNIQUE (workspace_id, run_label, token, engine),
-  FOREIGN KEY (workspace_id, token) REFERENCES applications (workspace_id, token) ON DELETE CASCADE
+  FOREIGN KEY (workspace_id, token) REFERENCES grievances (workspace_id, token) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------- Reading 2 verdicts
@@ -65,7 +65,7 @@ BEGIN
            FILTER (WHERE p_judgements ? f.field AND p_judgements ->> f.field NOT IN ('wrong', 'also_acceptable'))
   INTO v_missing, v_bad
   FROM ai_readings r
-  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
+  JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
   WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND f.value <> c.value AND p_judgements IS NOT NULL
@@ -88,7 +88,7 @@ BEGIN
          CASE WHEN p_judgements IS NULL THEN 'background' ELSE 'review' END,
          p_reviewer, p_at
   FROM ai_readings r
-  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
+  JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
   WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
@@ -99,7 +99,7 @@ BEGIN
         reviewed_at = EXCLUDED.reviewed_at;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows = 0 THEN
-    RAISE EXCEPTION 'reading % cannot be scored: it did not succeed, or its application is not verified', p_reading_id
+    RAISE EXCEPTION 'reading % cannot be scored: it did not succeed, or its grievance is not verified', p_reading_id
       USING ERRCODE = 'no_data_found';
   END IF;
   RETURN v_rows;
@@ -108,11 +108,11 @@ $$;
 
 -- ---------------------------------------------------------------- both readings, blind
 
--- The readings of an application for the screen, one per position, in order.
+-- The readings of a grievance for the screen, one per position, in order.
 -- By default it carries nothing that tells the engines apart: no engine or
 -- model name, no timings, no error text. Only p_reveal = true adds them, and
 -- only the report should ask for that.
-CREATE FUNCTION application_readings_doc(p_workspace uuid, p_token text, p_reveal boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION grievance_readings_doc(p_workspace uuid, p_token text, p_reveal boolean DEFAULT false) RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = citizen_connect, pg_temp
 AS $$
@@ -134,7 +134,7 @@ AS $$
                   'stage', l.error_stage, 'code', l.error_code, 'message', l.error_message) END)
               ELSE '{}'::jsonb END
            ORDER BY l.reading_position), '[]'::jsonb)
-  FROM applications a
+  FROM grievances a
   CROSS JOIN LATERAL (
     -- per position: the current reading, or else the latest attempt at the current pages
     SELECT DISTINCT ON (r.reading_position) r.*
@@ -145,12 +145,12 @@ AS $$
   WHERE a.workspace_id = p_workspace AND a.token = p_token
 $$;
 
--- ---------------------------------------------------------------- comparable applications
+-- ---------------------------------------------------------------- comparable grievances
 
 -- Adds two columns to the scores view:
 --   method      'review' or 'background'
 --   comparable  true when, in the same run, readings at two or more positions
---               of this application were scored the same way. An application
+--               of this grievance were scored the same way. A grievance
 --               where one engine failed has one scored reading, so it is not
 --               comparable; its failed reading still counts in ai_reading_outcomes.
 CREATE OR REPLACE VIEW field_score_details WITH (security_invoker = true) AS
@@ -183,7 +183,7 @@ SELECT s.workspace_id,
        ) AS comparable
 FROM reading_field_scores s
 JOIN ai_readings r ON r.workspace_id = s.workspace_id AND r.id = s.reading_id
-JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token;
+JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token;
 
 -- ---------------------------------------------------------------- access
 

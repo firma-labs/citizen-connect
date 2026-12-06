@@ -13,7 +13,7 @@ SET search_path = citizen_connect;
 
 -- ---------------------------------------------------------------- briefings
 
--- A Minister's briefing: an AI call that belongs to no single application.
+-- A Minister's briefing: an AI call that belongs to no single grievance.
 -- Stored so it can be marked acceptable or not, and so its usage is counted.
 CREATE TABLE briefings (
   workspace_id       uuid NOT NULL REFERENCES workspaces (id),
@@ -165,7 +165,7 @@ AS $$
 $$;
 
 -- The same nineteen fields as staff confirmed them.
-CREATE FUNCTION confirmed_field_values(a applications)
+CREATE FUNCTION confirmed_field_values(a grievances)
 RETURNS TABLE (field text, value jsonb)
 LANGUAGE sql IMMUTABLE
 AS $$
@@ -208,7 +208,7 @@ $$;
 
 -- Score the reading staff verified, at the moment they verify: every field is
 -- 'accepted' if the confirmed value equals what the engine read, else 'edited'.
--- Call it in the same transaction as the save that verifies the application
+-- Call it in the same transaction as the save that verifies the grievance
 -- (a later transfer changes the department on the record). Returns the number
 -- of fields scored. Scoring again replaces the earlier scores.
 CREATE FUNCTION record_primary_review(p_workspace uuid, p_reading_id bigint, p_reviewer text, p_at timestamptz DEFAULT now())
@@ -224,7 +224,7 @@ BEGIN
   SELECT r.workspace_id, r.id, f.field, f.value, c.value, f.confidence,
          CASE WHEN f.value = c.value THEN 'accepted' ELSE 'edited' END, p_reviewer, p_at
   FROM ai_readings r
-  JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
+  JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token
   CROSS JOIN LATERAL reading_field_values(r.reader_output, r.reasoner_output) f
   JOIN LATERAL confirmed_field_values(a) c ON c.field = f.field
   WHERE r.workspace_id = p_workspace AND r.id = p_reading_id AND r.status = 'succeeded' AND a.verified_at IS NOT NULL
@@ -233,7 +233,7 @@ BEGIN
         outcome = EXCLUDED.outcome, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows = 0 THEN
-    RAISE EXCEPTION 'reading % cannot be scored: it did not succeed, or its application is not verified', p_reading_id
+    RAISE EXCEPTION 'reading % cannot be scored: it did not succeed, or its grievance is not verified', p_reading_id
       USING ERRCODE = 'no_data_found';
   END IF;
   RETURN v_rows;
@@ -276,7 +276,7 @@ SELECT s.workspace_id,
        letter_group(a.letter_type, a.language) AS letter_group
 FROM reading_field_scores s
 JOIN ai_readings r ON r.workspace_id = s.workspace_id AND r.id = s.reading_id
-JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token;
+JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token;
 
 -- Every acceptable mark, readings and briefings together.
 CREATE VIEW acceptance_mark_details WITH (security_invoker = true) AS
@@ -285,7 +285,7 @@ SELECT m.workspace_id, m.item, r.engine, r.run_label, r.reading_position AS posi
        m.acceptable, m.reviewed_by, m.reviewed_at
 FROM reading_marks m
 JOIN ai_readings r ON r.workspace_id = m.workspace_id AND r.id = m.reading_id
-JOIN applications a ON a.workspace_id = r.workspace_id AND a.token = r.token
+JOIN grievances a ON a.workspace_id = r.workspace_id AND a.token = r.token
 UNION ALL
 SELECT m.workspace_id, 'briefing', b.engine, b.run_label, b.briefing_position, NULL,
        NULL, NULL,
