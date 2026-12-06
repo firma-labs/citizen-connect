@@ -92,6 +92,39 @@ export interface Extraction {
   read_at: string;
 }
 
+/**
+ * Acceptance testing (PRD §9), added to the application by the API while a
+ * test run is on; never stored. Readings carry nothing that names an engine.
+ */
+export interface EvaluationView {
+  /** Reviewers mark each summary and department recommendation acceptable or not. */
+  marks: boolean;
+  /** Two engines read every letter: no live view while reading, two tabs when read. */
+  compare: boolean;
+  letter_type: "typed" | "handwritten" | null;
+  /**
+   * The readings to review, in tab order, once the letter is read. The first
+   * is the one in the form (`extraction`); a second is judged against the
+   * confirmed values. One entry when only one engine succeeded.
+   */
+  readings: { position: number; reader: ReaderOutput; reasoner: ReasonerOutput }[];
+}
+
+/** A reviewer's verdict on a field of Reading 2 that differs from the confirmed value. */
+export type ReviewVerdict = "wrong" | "also_acceptable";
+
+/** What a reviewer adds to the verification in a test run. */
+export const ReviewBody = z.object({
+  /** Reading 2: every field that differs from the confirmed values, judged. */
+  judgements: z.record(z.string(), z.enum(["wrong", "also_acceptable"])).default({}),
+  /** Each reading's summary and department recommendation, acceptable or not. */
+  marks: z
+    .array(z.object({ position: z.number().int().min(1).max(9), item: z.enum(["summary", "recommendation"]), acceptable: z.boolean() }))
+    .max(18)
+    .default([]),
+});
+export type ReviewBody = z.infer<typeof ReviewBody>;
+
 // ---------------------------------------------------------------------------
 // Verified (human-confirmed) record
 // ---------------------------------------------------------------------------
@@ -204,4 +237,6 @@ export interface Application {
   /** Set while archived: hidden from the queue and counts, kept for the record, can be restored. */
   archived?: ArchiveRecord | null;
   updated_at: string;
+  /** Only in API responses during a test run (see EvaluationView); never stored. */
+  evaluation?: EvaluationView | null;
 }

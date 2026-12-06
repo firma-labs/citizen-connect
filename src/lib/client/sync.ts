@@ -149,6 +149,7 @@ async function syncOne(app: LocalApplication) {
         captured_at: app.captured_at,
         captured_by: app.captured_by,
         page_count: app.page_count,
+        ...(app.letter_type ? { letter_type: app.letter_type } : {}),
       }),
     });
     app = { ...app, created_on_server: true };

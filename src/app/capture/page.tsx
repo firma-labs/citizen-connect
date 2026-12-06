@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
 import { TokenCard } from "@/components/TokenCard";
+import { TwoChoice } from "@/components/ReadingReview";
+import { useTestRun } from "@/lib/client/session";
 import { deleteApp, getDraft, getPages, patchApp, putApp, setPages, type LocalPage } from "@/lib/client/db";
 import { processPhoto, warmUpScanner, type ProcessedPage } from "@/lib/client/image";
 import { useSettings } from "@/lib/client/settings";
@@ -32,6 +34,10 @@ export default function CapturePage() {
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Thumb | null>(null);
+  // Test run (PRD §9): typed or handwritten, asked before the token is issued,
+  // because the two engines' turns are balanced within each kind of letter.
+  const testRun = useTestRun();
+  const [letterType, setLetterType] = useState<"typed" | "handwritten" | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const retakeAt = useRef<number | null>(null);
@@ -175,15 +181,17 @@ export default function CapturePage() {
   }
 
   async function issueToken() {
-    if (!token || pages.length === 0) return;
+    if (!token || pages.length === 0 || (testRun && !letterType)) return;
     const at = new Date().toISOString();
     await patchApp(token, {
+      ...(testRun ? { letter_type: letterType } : {}),
       state: "queued",
       page_count: pages.length,
       captured_at: at,
       captured_by: settings.staff || null,
     });
     setIssued({ token, pages: pages.length, at });
+    setLetterType(null);
     setToken(null);
     navigator.vibrate?.([60, 40, 60]);
     void syncNow();
@@ -270,6 +278,22 @@ export default function CapturePage() {
           </span>
         </button>
         <p className="mt-2 text-[0.92rem] text-ink-3">{t("capture.tip")}</p>
+
+        {testRun && pages.length > 0 && (
+          <div className={`mt-4 rounded-[var(--radius-panel)] p-4 ${letterType ? "bg-surface-container" : "bg-marigold-50"}`}>
+            <p className="mb-2 text-[0.85rem] font-bold uppercase tracking-wide text-ink-3">{t("review.testRun")}</p>
+            <TwoChoice
+              name="letter-type"
+              legend={t("review.letterType.label")}
+              value={letterType}
+              onChange={setLetterType}
+              options={[
+                { value: "typed", label: t("review.letterType.typed") },
+                { value: "handwritten", label: t("review.letterType.handwritten") },
+              ]}
+            />
+          </div>
+        )}
 
         <div className="mt-2 flex flex-wrap gap-x-2">
           <Button variant="quiet" icon="image" onClick={() => galleryInput.current?.click()}>
@@ -378,7 +402,7 @@ export default function CapturePage() {
               {t("capture.discard")}
             </Button>
           )}
-          <Button size="lg" block onClick={() => void issueToken()} disabled={pages.length === 0 || busy > 0}>
+          <Button size="lg" block onClick={() => void issueToken()} disabled={pages.length === 0 || busy > 0 || (!!testRun && !letterType)}>
             {t("capture.issue")}
           </Button>
         </div>

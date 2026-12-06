@@ -16,6 +16,8 @@ export interface LocalApplication {
   venue: string;
   captured_at: string;
   captured_by: string | null;
+  /** Test run only: typed or handwritten, asked on the Scan screen. */
+  letter_type?: "typed" | "handwritten" | null;
   state: LocalState;
   page_count: number;
   pages_uploaded: number[];

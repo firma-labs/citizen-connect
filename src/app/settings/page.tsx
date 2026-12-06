@@ -27,7 +27,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("account");
   const [staff, setStaff] = useState("");
   const [savedName, setSavedName] = useState(false);
-  const [health, setHealth] = useState<{ store: string; reader: string; reasoner: string; whatsapp: string; ai_today?: { user: number; userLimit: number; total: number; totalLimit: number } } | null | undefined>(undefined);
+  const [health, setHealth] = useState<{ store: string; reader?: string; reasoner?: string; comparison?: boolean; run_label?: string | null; whatsapp: string; ai_today?: { user: number; userLimit: number; total: number; totalLimit: number } } | null | undefined>(undefined);
   const [me, setMe] = useState<{ mode: string; signedIn: boolean; mobile: string | null; name: string | null } | null>(null);
 
   useEffect(() => {
@@ -180,8 +180,14 @@ export default function SettingsPage() {
                 {(
                   [
                     ["settings.store", health?.store],
-                    ["settings.reader", health?.reader],
-                    ["settings.reasoner", health?.reasoner],
+                    // While two engines are compared the server does not name them (the test is blind).
+                    ...((health?.comparison
+                      ? [["settings.comparison", t("settings.comparisonOn")]]
+                      : [
+                          ["settings.reader", health?.reader],
+                          ["settings.reasoner", health?.reasoner],
+                        ]) as [MessageKey, string | undefined][]),
+                    ...((health?.run_label ? [["settings.testRun", health.run_label]] : []) as [MessageKey, string | undefined][]),
                     ["settings.whatsapp", health?.whatsapp],
                     ["settings.aiToday", health?.ai_today ? `${health.ai_today.user} / ${health.ai_today.userLimit}` : undefined],
                     [

@@ -3,6 +3,7 @@ import { DEPARTMENT_CODES } from "@/lib/reference";
 import { auditName, sessionFromRequest } from "@/lib/server/auth";
 import { errorJson, json, notFoundOrGone, parseToken, serverError } from "@/lib/server/http";
 import { VerifyError, recordProgress } from "@/lib/server/pipeline";
+import { forBrowser } from "@/lib/server/evaluation";
 
 const note = z.string().trim().max(500).optional().nullable();
 const Body = z.intersection(
@@ -29,7 +30,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/applications/[t
   try {
     const app = await recordProgress(token, act, by);
     if (!app) return notFoundOrGone(token);
-    return json({ application: app });
+    return json({ application: app ? forBrowser(app) : app });
   } catch (e) {
     if (e instanceof VerifyError) return errorJson(409, e.message);
     return serverError(e);

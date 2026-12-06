@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auditName, sessionFromRequest } from "@/lib/server/auth";
+import { evaluationMode, evaluationView, forBrowser } from "@/lib/server/evaluation";
 import { errorJson, json, notFoundOrGone, parseToken, serverError } from "@/lib/server/http";
 import { VerifyError, deleteApplication } from "@/lib/server/pipeline";
 import { getStore } from "@/lib/server/store";
@@ -9,7 +10,10 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/applications/[t
   if (!token) return errorJson(400, "invalid token");
   const app = await getStore().get(token);
   if (!app) return notFoundOrGone(token);
-  return json({ application: app });
+  // In a test run: the readings to review, without anything that names an engine.
+  const mode = evaluationMode();
+  const evaluation = await evaluationView(app, mode);
+  return json({ application: evaluation ? { ...forBrowser(app, mode), evaluation } : forBrowser(app, mode) });
 }
 
 const DeleteBody = z.object({ staff: z.string().optional() });

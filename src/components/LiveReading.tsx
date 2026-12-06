@@ -21,6 +21,30 @@ export function LiveReading({ app }: { app: Application }) {
   const current = pages.length ? pages[pages.length - 1] : null;
   const language = typeof reader?.language === "string" ? reader.language : undefined;
 
+  // Two engines are reading: nothing is shown until both have finished, so the
+  // reviewer cannot tell them apart by how they write.
+  if (app.evaluation?.compare) {
+    return (
+      <section className="overflow-hidden rounded-[var(--radius-panel)] bg-surface-container" aria-labelledby="live-title">
+        <div className="flex items-center gap-3 px-5 py-5">
+          <span className="ai-spark grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-on-primary" aria-hidden>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9zM19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" />
+            </svg>
+          </span>
+          <div className="min-w-0" role="status" aria-live="polite">
+            <h2 id="live-title" className="font-bold leading-tight">
+              {t("review.wait.title")}
+            </h2>
+            <p className="text-[0.92rem] text-ink-2">
+              {waitingForPages ? t("verify.reading.wait", { a: app.pages_received.length, b: app.page_count }) : t("review.wait.body")}
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const stage: string = waitingForPages
     ? t("verify.reading.wait", { a: app.pages_received.length, b: app.page_count })
     : live?.stage === "reasoner"

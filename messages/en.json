@@ -330,7 +330,10 @@
     "samples": {
       "label": "Show sample letters",
       "hint": "Fictional letters on the Scan screen for demos and testing. Turn off at a real Darbar."
-    }
+    },
+    "comparison": "AI engines",
+    "comparisonOn": "Two engines are being compared (names hidden during the test)",
+    "testRun": "Test run"
   },
   "login": {
     "title": "Staff sign-in",
@@ -804,6 +807,60 @@
       "place": "Jawhar, Palghar",
       "issue": "Wildlife",
       "quote": "A leopard was seen near our hamlet several nights in a row. After the Darbar, the forest department sent a team and set up a cage within days."
+    }
+  },
+  "review": {
+    "testRun": "Test run",
+    "tabs": "AI readings",
+    "reading": "Reading {n}",
+    "oneOnly": "Only one AI reading is available for this letter. Check it as usual.",
+    "first": {
+      "hint": "Correct this form against the letter first. Reading 2 is then compared with what you confirm here."
+    },
+    "second": {
+      "hint": "A second reading of the same letter. Nothing here is saved to the record: only your verdicts are. Judge each difference against the letter.",
+      "differs": "{n, plural, =0 {Every detail matches the form} one {# detail differs from the form} other {# details differ from the form}}",
+      "same": "Same as the form",
+      "matching": "Details that match the form ({n})",
+      "inForm": "In the form",
+      "thisReading": "This reading"
+    },
+    "empty": "Nothing",
+    "verdict": {
+      "legend": "Is this reading's value wrong?",
+      "wrong": "Wrong",
+      "alsoAcceptable": "Also acceptable"
+    },
+    "mark": {
+      "summary": "Was the AI's summary acceptable as it was written?",
+      "recommendation": "Was the AI's department recommendation acceptable?",
+      "recommended": "The AI recommended: {dept}",
+      "acceptable": "Acceptable",
+      "notAcceptable": "Not acceptable"
+    },
+    "summary": "Summary",
+    "recommendation": "Department recommendation",
+    "letterType": {
+      "label": "Is the letter typed or handwritten?",
+      "typed": "Typed",
+      "handwritten": "Handwritten"
+    },
+    "todo": {
+      "title": "Still to do before you can save",
+      "letterType": "Say whether the letter is typed or handwritten",
+      "summary": "Reading {n}: mark the summary",
+      "recommendation": "Reading {n}: mark the department recommendation",
+      "differences": "{n, plural, one {Reading 2: judge # difference} other {Reading 2: judge # differences}}"
+    },
+    "incomplete": "The review is not complete yet. Nothing was saved.",
+    "wait": {
+      "title": "The AI is reading the letter",
+      "body": "Two readings are being prepared. They appear together when both are ready, usually within two minutes."
+    },
+    "brief": {
+      "version": "Briefing {n}",
+      "mark": "Is this briefing acceptable?",
+      "markFailed": "Your mark could not be saved. Try again."
     }
   }
 }

@@ -5,7 +5,7 @@ import { partialParse } from "@anthropic-ai/sdk/_vendor/partial-json-parser/pars
 import { z } from "zod";
 import { ReaderOutput, ReasonerOutput } from "@/lib/types";
 import { BRIEFER_SYSTEM, READER_SYSTEM, REASONER_SYSTEM } from "./prompts";
-import type { Briefer, Briefing, BriefingInput, OnProgress, PageImage, Reader, Reasoner } from "./types";
+import { AIError, type Briefer, type Briefing, type BriefingInput, type OnProgress, type PageImage, type Reader, type Reasoner, type UsageMeter, type UsageStage } from "./types";
 
 // Claude via either the Claude API (pilot, mock letters) or Amazon Bedrock
 // (production). PRD §7.2: production must use the India geo cross-Region
@@ -36,23 +36,46 @@ function getClient(provider: ClaudeProvider): Client {
   return c;
 }
 
-export class AIError extends Error {}
+export { AIError };
 
 function checkStop(msg: { stop_reason: string | null; stop_details?: unknown }, step: string) {
   if (msg.stop_reason === "refusal") {
-    throw new AIError(`${step}: model declined to process this application (refusal) — enter details manually`);
+    throw new AIError(`${step}: model declined to process this application (refusal) — enter details manually`, "refusal");
   }
   if (msg.stop_reason === "max_tokens") {
-    throw new AIError(`${step}: output was cut off (max_tokens) — letter may be too long for one pass`);
+    throw new AIError(`${step}: output was cut off (max_tokens) — letter may be too long for one pass`, "cut_off");
   }
 }
 
 function describeError(e: unknown, step: string): never {
   if (e instanceof AIError) throw e;
-  if (e instanceof Anthropic.AuthenticationError) throw new AIError(`${step}: AI credentials rejected`);
-  if (e instanceof Anthropic.RateLimitError) throw new AIError(`${step}: AI rate limited — retry shortly`);
-  if (e instanceof Anthropic.APIError) throw new AIError(`${step}: AI error ${e.status ?? ""} ${e.message}`);
+  if (e instanceof Anthropic.AuthenticationError) throw new AIError(`${step}: AI credentials rejected`, "auth");
+  if (e instanceof Anthropic.RateLimitError) throw new AIError(`${step}: AI rate limited — retry shortly`, "rate_limit");
+  if (e instanceof Anthropic.APIConnectionTimeoutError) throw new AIError(`${step}: the AI did not answer in time`, "timeout");
+  if (e instanceof Anthropic.APIError) throw new AIError(`${step}: AI error ${e.status ?? ""} ${e.message}`, "upstream");
   throw new AIError(`${step}: ${(e as Error)?.message ?? String(e)}`);
+}
+
+/**
+ * Report what one call used (docs/database-schema.md §6). `input_tokens` is the
+ * uncached input; cached input is reported apart because it is priced apart.
+ * A cache count of zero is left out: the app does not use caching.
+ */
+function meterUsage(
+  meter: UsageMeter | undefined,
+  stage: UsageStage,
+  model: string,
+  usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | undefined,
+) {
+  if (!meter || !usage) return;
+  meter.add({
+    stage,
+    model,
+    input_tokens: usage.input_tokens,
+    output_tokens: usage.output_tokens,
+    ...(usage.cache_read_input_tokens ? { cache_read_input_tokens: usage.cache_read_input_tokens } : {}),
+    ...(usage.cache_creation_input_tokens ? { cache_write_input_tokens: usage.cache_creation_input_tokens } : {}),
+  });
 }
 
 /**
@@ -81,7 +104,7 @@ export class ClaudeReader implements Reader {
     this.id = `${cfg.provider}:${cfg.model}`;
   }
 
-  async read(pages: PageImage[], onProgress?: OnProgress): Promise<ReaderOutput> {
+  async read(pages: PageImage[], onProgress?: OnProgress, meter?: UsageMeter): Promise<ReaderOutput> {
     const content: Anthropic.ContentBlockParam[] = [];
     for (const p of pages) {
       content.push({ type: "text", text: `Page ${p.index + 1} of ${pages.length}:` });
@@ -103,8 +126,9 @@ export class ClaudeReader implements Reader {
       });
       streamProgress(stream, onProgress);
       const msg = await stream.finalMessage();
+      meterUsage(meter, "reader", this.id, msg.usage); // before the checks: a refused or cut-off call is billed too
       checkStop(msg, "Reader");
-      if (!msg.parsed_output) throw new AIError("Reader: response did not match the expected format");
+      if (!msg.parsed_output) throw new AIError("Reader: response did not match the expected format", "format");
       return msg.parsed_output;
     } catch (e) {
       describeError(e, "Reader");
@@ -118,7 +142,7 @@ export class ClaudeReasoner implements Reasoner {
     this.id = `${cfg.provider}:${cfg.model}`;
   }
 
-  async reason(input: ReaderOutput, onProgress?: OnProgress): Promise<ReasonerOutput> {
+  async reason(input: ReaderOutput, onProgress?: OnProgress, meter?: UsageMeter): Promise<ReasonerOutput> {
     const payload = {
       language: input.language,
       fields: input.fields,
@@ -135,8 +159,9 @@ export class ClaudeReasoner implements Reasoner {
       });
       streamProgress(stream, onProgress);
       const msg = await stream.finalMessage();
+      meterUsage(meter, "reasoner", this.id, msg.usage);
       checkStop(msg, "Reasoner");
-      if (!msg.parsed_output) throw new AIError("Reasoner: response did not match the expected format");
+      if (!msg.parsed_output) throw new AIError("Reasoner: response did not match the expected format", "format");
       return msg.parsed_output;
     } catch (e) {
       describeError(e, "Reasoner");
@@ -155,7 +180,7 @@ export class ClaudeBriefer implements Briefer {
     this.id = `${cfg.provider}:${cfg.model}`;
   }
 
-  async brief(input: BriefingInput): Promise<Briefing> {
+  async brief(input: BriefingInput, meter?: UsageMeter): Promise<Briefing> {
     try {
       const msg = await getClient(this.cfg.provider).messages.parse({
         model: this.cfg.model,
@@ -164,8 +189,9 @@ export class ClaudeBriefer implements Briefer {
         messages: [{ role: "user", content: JSON.stringify(input) }],
         output_config: { effort: this.cfg.effort, format: zodOutputFormat(BriefingOutput) },
       });
+      meterUsage(meter, "briefer", this.id, msg.usage);
       checkStop(msg, "Briefing");
-      if (!msg.parsed_output) throw new AIError("Briefing: response did not match the expected format");
+      if (!msg.parsed_output) throw new AIError("Briefing: response did not match the expected format", "format");
       return msg.parsed_output;
     } catch (e) {
       describeError(e, "Briefing");

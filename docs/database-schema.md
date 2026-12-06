@@ -559,7 +559,7 @@ Also run: `npm run typecheck` and `npm run lint`.
 Not verified:
 
 - **Hosted Supabase and Amazon RDS.** No project or instance exists; creating one is a step for the project owner. The SQL is standard PostgreSQL 15+, and PostgreSQL 17 is assumed for the hosted database; `supabase/config.toml` must be kept equal to its major version.
-- **The app itself.** There is no TypeScript `Store` for PostgreSQL yet. The proof runs the same SQL through `psql` as the app's role, not through a Node driver.
+- **The app on a hosted database.** The app's PostgreSQL store (§13) is tested only against the local database (`npm run test:db`). TLS, a connection pooler and the restricted login role on a hosted server are untried.
 - **A connection pooler.** `set_config(..., true)` is transaction-scoped by definition, but no pooler was in the path locally.
 - **Volume.** Nothing was measured beyond a handful of rows.
 - **Real records.** By rule, only mock data was used.
@@ -585,3 +585,54 @@ Each with a recommendation. None blocks merging the schema.
 15. **Validate `letter_date` as a date in the API.** Recommended: yes, a small change in the verify route when the app is switched over.
 16. **Briefing languages.** `briefings` stores English and Marathi text, as the app produces today. An office in another state needs a different second language. Recommended: change to text by language code when the second office's language is known.
 17. **Prisma beyond migrations.** Decided: Prisma Migrate applies the migrations, with the SQL written by hand. Still open: whether the app's database layer uses Prisma Client. It would have to call the SQL functions through raw queries and set the workspace at the start of each transaction, so Prisma models would add little; a plain driver is the smaller option. Recommended: decide when the database layer is written.
+
+## 13. The app's PostgreSQL store, and the comparison of two engines
+
+Added after the schema: the app can now keep its records in this database. It is off unless asked for. With `STORE=postgres` unset the app runs on JSON files or Vercel Blob as before and records none of what follows.
+
+### Switching it on
+
+| Setting | Meaning |
+|---|---|
+| `STORE=postgres` | Use this database. A database address alone does not move the data. |
+| `DATABASE_URL` | The connection the app uses |
+| `DATABASE_ROLE` | Optional. A role to act as in every transaction (`citizen_connect_app`), for a connection that logs in as the owner, so row-level security still applies |
+| `WORKSPACE_SLUG` | Which office this deployment serves (default `pilot`) |
+| `OBJECT_STORE` | `local` or `blob`: where page images go (default: Vercel Blob on Vercel, `.data/objects` elsewhere). Keys are `<workspace id>/pages/<token>/<page>` |
+
+The store is `src/lib/server/store/postgres.ts`, behind the same `Store` interface as the JSON stores. It calls the SQL functions of §5 and holds no copy of the document mapping. Every statement runs in a transaction that sets `app.workspace_id` first. Records already in the JSON stores are not imported (§10 still applies).
+
+What only this store does is grouped in `store.evaluation`:
+
+- **Every reading is recorded with its usage**, failed ones included (`record_ai_reading`), in the same transaction as the change of status, so a save from elsewhere cannot land between the two.
+- **Verification and its scores are one transaction**: the verifying save, `record_primary_review` for the reading staff verified, `record_secondary_review` for a second reading, and the marks. If the review is incomplete nothing is saved and the API answers 422 with the fields and marks still missing.
+- **Briefings are stored with their usage** (`record_briefing`) and can be marked.
+
+### A test run, and two engines
+
+| Setting | Meaning |
+|---|---|
+| `AI_RUN_LABEL` | Names the test run. Readings and briefings carry it; reviewers must mark each summary, department recommendation and briefing acceptable or not, and say whether the letter is typed or handwritten |
+| `AI_COMPARE_READER`, `AI_COMPARE_REASONER` | A second engine, in the format of `AI_READER`. Every letter is read by both |
+| `AI_SHUFFLE_SEED` | Fixes which engine is Reading 1 for each letter (default: the run label) |
+
+With a second engine:
+
+- Both engines read the letter at the same time. Each is tried once more if it fails. Nothing is shown while they read. The whole reading has 105 seconds, inside the route's 120.
+- Which engine is Reading 1 is decided once per letter and stored in `reading_assignments`: the engine that has been Reading 1 less often among letters of the same type (typed, handwritten) goes first; on a tie a coin fixed by the seed decides. So each engine is Reading 1 exactly half the time within each type, whatever is deleted or re-read along the way.
+- The screen shows two tabs, "Reading 1" and "Reading 2". Reading 1 fills the form as before. Reading 2 is read-only: each field that is not exactly what the form holds asks for "Wrong" or "Also acceptable". The saved record is always the form.
+- If one engine fails after its retry, the other reading stands alone, the failure is recorded against the engine that failed, and the letter is left out of the field comparison (`comparable = false`). If both fail the letter is marked failed with a message that names neither.
+- Nothing that tells the engines apart reaches the browser: no engine or model name, no timings, no error text of one engine. `/api/health` and Settings say only that two engines are being compared. The staff AI allowance is spent once per letter.
+
+The engine names are in the database, so whoever runs the reports can see them; reviewers should not be given database access during the run.
+
+### Sarvam
+
+`AI_READER=sarvam:sarvam-105b` (or the same as `AI_COMPARE_READER`) is Sarvam's Document AI Parse for the page text, then the chat model for the fields, the summary and routing, and the briefing. Usage is recorded as `sarvam:document-parse` in pages and `sarvam:sarvam-105b` in tokens, under the engine name `sarvam:option-a`. It was written from Sarvam's published API reference and tested against simulated replies only (`tests/sarvam.test.ts`): no call has been made to Sarvam, so the first run with a key is the real test. What the reference leaves open is listed at the top of `src/lib/server/ai/sarvam.ts` and can be set without a code change (`SARVAM_MAX_TOKENS`, `SARVAM_PARSE_LANGUAGE`, `SARVAM_CHAT_API`).
+
+### Tests
+
+- `npm test`: the shuffle, the usage meter and the Sarvam engine against simulated replies. No database, no network.
+- `npm run test:db`: the store and the whole flow (one engine; two engines read, reviewed and scored; one engine failing; both failing; a rescan; briefings; the day-wise usage view) on a scratch database on the local server, as the restricted role, with mock engines.
+
+Not built: a batch job that gives a second reading to grievances read before the comparison was switched on (`record_secondary_review` with no judgements already scores such a reading in the background), and an import of the JSON stores' records.

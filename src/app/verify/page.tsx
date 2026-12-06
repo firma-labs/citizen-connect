@@ -20,9 +20,11 @@ import { fetchApplication, requestRead, syncNow } from "@/lib/client/sync";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { CATEGORIES, DEPARTMENTS, LANGUAGES, PAGE_TYPES, PRIORITIES, dept, refLabel } from "@/lib/reference";
 import { isValidMobile, normaliseMobile } from "@/lib/token";
-import { isRouted, type Application, type Confidence, type VerifiedFields } from "@/lib/types";
+import { isRouted, type Application, type Confidence, type ReviewVerdict, type VerifiedFields } from "@/lib/types";
 import { useLeaveGuard } from "@/lib/client/nav";
 import { LiveReading, ScanBand, livePage } from "@/components/LiveReading";
+import { MarkChoice, ReadingTabs, SecondReading, TwoChoice, markKey, standingVerdicts, unjudged, type Marks, type Verdicts } from "@/components/ReadingReview";
+import type { ReviewField } from "@/lib/review";
 
 export default function VerifyPage() {
   return (
@@ -139,6 +141,13 @@ function Verify() {
   const [seededFrom, setSeededFrom] = useState<string | null>(null); // read_at of the AI result in the form
   // Staff changed something in the form that isn't saved yet: ask before leaving.
   const [edited, setEdited] = useState(false);
+  // A test run (PRD §9): marks on each reading, and with two engines the second
+  // reading in its own tab with a verdict on every detail that differs.
+  const [tab, setTab] = useState<0 | 1>(0);
+  const [marks, setMarks] = useState<Marks>({});
+  const [verdicts, setVerdicts] = useState<Verdicts>({});
+  const [forced, setForced] = useState<string[]>([]); // fields the server said still need a verdict
+  const [letterType, setLetterType] = useState<"typed" | "handwritten" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -177,6 +186,12 @@ function Verify() {
     setForm(fromExtraction(app));
     setConfirmed(false);
     setEdited(false);
+    // A new reading is a new review.
+    setTab(0);
+    setMarks({});
+    setVerdicts({});
+    setForced([]);
+    setLetterType(app.evaluation?.letter_type ?? null);
   }
 
   const attentionOf = useMemo(() => {
@@ -217,8 +232,39 @@ function Verify() {
     setEdited(true);
   };
 
+  // What the test run still asks of the reviewer before the details can be saved.
+  const evaluation = app?.status === "read" ? (app.evaluation ?? null) : null;
+  const reviewing = !!evaluation?.marks;
+  const first = evaluation?.readings[0] ?? null;
+  const second = evaluation?.readings[1] ?? null;
+  const toJudge = second && form ? unjudged(second, form, verdicts, forced) : [];
+  const todo: { key: string; text: string; tab: 0 | 1; target: string }[] = [];
+  if (reviewing && form) {
+    if (!letterType) todo.push({ key: "letter", text: t("review.todo.letterType"), tab: 0, target: "choice-letter-type" });
+    for (const [i, r] of [first, second].entries()) {
+      if (!r) continue;
+      for (const item of ["summary", "recommendation"] as const) {
+        if (markKey(r.position, item) in marks) continue;
+        todo.push({
+          key: `${i}:${item}`,
+          text: t(item === "summary" ? "review.todo.summary" : "review.todo.recommendation", { n: i + 1 }),
+          tab: i as 0 | 1,
+          target: `choice-mark-${r.position}-${item}`,
+        });
+      }
+    }
+    if (toJudge.length) todo.push({ key: "differences", text: t("review.todo.differences", { n: toJudge.length }), tab: 1, target: `second-${toJudge[0]}` });
+  }
+  const setMark = (key: string, acceptable: boolean) => setMarks((m) => ({ ...m, [key]: acceptable }));
+  const setVerdict = (field: ReviewField, verdict: ReviewVerdict, basis: string) => setVerdicts((v) => ({ ...v, [field]: { verdict, basis } }));
+  /** Open the tab a thing to do is on and bring it into view. */
+  const goTo = (item: { tab: 0 | 1; target: string }) => {
+    setTab(item.tab);
+    requestAnimationFrame(() => document.getElementById(item.target)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  };
+
   async function save() {
-    if (!form || !confirmed) return;
+    if (!form || !confirmed || todo.length > 0) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -230,10 +276,27 @@ function Verify() {
           staff: settings.staff || "unknown",
           confirmed: true,
           resolved_on_spot: onSpot && onSpotRemark.trim() ? { remark: onSpotRemark.trim() } : null,
+          ...(reviewing
+            ? {
+                review: {
+                  judgements: second ? standingVerdicts(second, form, verdicts) : {},
+                  marks: [first, second].flatMap((r) =>
+                    r ? (["summary", "recommendation"] as const).map((item) => ({ position: r.position, item, acceptable: marks[markKey(r.position, item)] })) : [],
+                  ),
+                },
+                letter_type: letterType,
+              }
+            : {}),
         }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 503) throw new Error(t("verify.busy"));
+      if (res.status === 422 && body.error === "review_incomplete") {
+        // The server compares Reading 2 with what was confirmed and found details this screen had not asked about.
+        setForced((f) => [...new Set([...f, ...((body.fields as string[] | undefined) ?? [])])]);
+        if (body.fields?.length) setTab(1);
+        throw new Error(t("review.incomplete"));
+      }
       if (!res.ok) throw new Error(body.error ?? t("verify.saveFailed", { status: res.status }));
       setApp(body.application);
       setEdited(false);
@@ -437,6 +500,36 @@ function Verify() {
                 }}
                 className="space-y-8"
               >
+                {reviewing && (
+                  <div className="rounded-[var(--radius-panel)] bg-surface-container p-4">
+                    <p className="mb-2 text-[0.85rem] font-bold uppercase tracking-wide text-ink-3">{t("review.testRun")}</p>
+                    <TwoChoice
+                      name="letter-type"
+                      legend={t("review.letterType.label")}
+                      value={letterType}
+                      onChange={setLetterType}
+                      options={[
+                        { value: "typed", label: t("review.letterType.typed") },
+                        { value: "handwritten", label: t("review.letterType.handwritten") },
+                      ]}
+                    />
+                    {evaluation?.compare && !second && first && <p className="mt-3 text-[0.92rem] text-ink-2">{t("review.oneOnly")}</p>}
+                  </div>
+                )}
+                {second && <ReadingTabs tab={tab} onChange={setTab} todo={[todo.some((x) => x.tab === 0), todo.some((x) => x.tab === 1)]} />}
+
+                {second && (
+                  <div role="tabpanel" id="panel-reading-2" aria-labelledby="tab-reading-2" hidden={tab !== 1}>
+                    <SecondReading reading={second} form={form} verdicts={verdicts} setVerdict={setVerdict} marks={marks} setMark={setMark} forced={forced} />
+                  </div>
+                )}
+
+                <div
+                  className="space-y-8"
+                  hidden={!!second && tab !== 0}
+                  {...(second ? { role: "tabpanel", id: "panel-reading-1", "aria-labelledby": "tab-reading-1" } : {})}
+                >
+                {second && <p className="text-ink-2">{t("review.first.hint")}</p>}
                 {app?.extraction && (
                   renderAttention(flagged, app.extraction.reader.unclear)
                 )}
@@ -484,6 +577,7 @@ function Verify() {
                   <Field id="summary_local" label="field.summaryLocal">
                     <textarea id="summary_local" rows={5} value={form.summary_local} onChange={(e) => set("summary_local", e.target.value)} className={inputClass()} />
                   </Field>
+                  {reviewing && first && <MarkChoice position={first.position} item="summary" marks={marks} setMark={setMark} />}
                 </section>
 
                 <section className="space-y-5">
@@ -506,6 +600,15 @@ function Verify() {
                       ))}
                     </select>
                   </Field>
+                  {reviewing && first && (
+                    <MarkChoice
+                      position={first.position}
+                      item="recommendation"
+                      marks={marks}
+                      setMark={setMark}
+                      note={t("review.mark.recommended", { dept: refLabel(dept(first.reasoner.department), locale) })}
+                    />
+                  )}
                   <fieldset>
                     <legend className="font-semibold">{t("field.secondary")}</legend>
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -570,15 +673,19 @@ function Verify() {
                           <p className="mt-1 whitespace-pre-wrap leading-relaxed">{p.transcription}</p>
                         </div>
                       ))}
-                      <p className="text-[0.85rem] text-ink-3">
-                        {t("verify.engine", {
-                          e: app.extraction.engine.reader.replace(/^anthropic:/, ""),
-                          s: Math.round((app.extraction.timings_ms.reader + app.extraction.timings_ms.reasoner) / 1000),
-                        })}
-                      </p>
+                      {/* Not while two engines are compared: the server then sends no engine name. */}
+                      {app.extraction.engine.reader && (
+                        <p className="text-[0.85rem] text-ink-3">
+                          {t("verify.engine", {
+                            e: app.extraction.engine.reader.replace(/^anthropic:/, ""),
+                            s: Math.round((app.extraction.timings_ms.reader + app.extraction.timings_ms.reasoner) / 1000),
+                          })}
+                        </p>
+                      )}
                     </div>
                   </details>
                 )}
+                </div>
 
                 <div className="card p-5">
                   <label className="flex cursor-pointer items-start gap-3">
@@ -605,6 +712,20 @@ function Verify() {
                 </div>
 
                 <div className="rounded-[var(--radius-panel)] bg-primary-container p-5">
+                  {todo.length > 0 && (
+                    <div className="mb-4 rounded-[var(--radius-control)] bg-surface p-4">
+                      <p className="font-semibold">{t("review.todo.title")}</p>
+                      <ul className="mt-1 space-y-0.5">
+                        {todo.map((item) => (
+                          <li key={item.key}>
+                            <button type="button" onClick={() => goTo(item)} className="inline-flex min-h-10 items-center text-left font-semibold text-ink underline underline-offset-4">
+                              {item.text}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <label className="flex cursor-pointer items-start gap-3">
                     <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 h-7 w-7 shrink-0 accent-primary" />
                     <span className="font-semibold">{t("verify.confirm")}</span>
@@ -614,7 +735,7 @@ function Verify() {
                       {saveError}
                     </Notice>
                   )}
-                  <Button type="submit" size="lg" block className="mt-4" disabled={!confirmed || saving}>
+                  <Button type="submit" size="lg" block className="mt-4" disabled={!confirmed || saving || todo.length > 0}>
                     {saving ? t("verify.saving") : t("verify.save")}
                   </Button>
                   <p className="mt-2 text-center text-[0.88rem] text-ink-3">{t("verify.nothingSaved")}</p>

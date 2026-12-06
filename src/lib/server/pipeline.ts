@@ -1,12 +1,15 @@
 import "server-only";
 import { dept } from "@/lib/reference";
 import { isValidMobile, normaliseMobile } from "@/lib/token";
-import { isOpenCase, isRouted, type Application, type ArchiveReason, type AuditEntry, type CitizenMessage, type ReadingLive, type VerifiedFields } from "@/lib/types";
+import { isOpenCase, isRouted, type Application, type ArchiveReason, type AuditEntry, type CitizenMessage, type ReadingLive, type ReviewBody, type VerifiedFields } from "@/lib/types";
 import type { DepartmentCode } from "@/lib/reference";
-import { AIError, getReader, getReasoner, type PageImage } from "./ai";
+import { AIError, createUsageMeter, engineLabel, getCompareReader, getCompareReasoner, getReader, getReasoner, type PageImage, type Reader, type Reasoner } from "./ai";
+import { evaluationMode } from "./evaluation";
 import { AI_LIMIT_PER_USER, AI_LIMIT_TOTAL, ANONYMOUS, takeAiRead } from "./quota";
+import { engineOrder, pickFirst } from "./shuffle";
 import { getMessageSender, tokenMessage } from "./whatsapp";
 import { getStore } from "./store";
+import type { ReadingRecord } from "./store/types";
 
 const READ_STALE_MS = 3 * 60_000;
 
@@ -86,14 +89,133 @@ function liveSaver(token: string, version: number) {
   };
 }
 
+/** One engine: its two steps and the name it is reported under. */
+interface Engine {
+  label: string;
+  reader: Reader;
+  reasoner: Reasoner;
+}
+
+/** What one engine made of a letter: a ReadingRecord without the parts only the caller knows. */
+type EngineResult = Omit<ReadingRecord, "position" | "run_label" | "pages_version" | "requested_by">;
+
+const deadlineError = () => new AIError("The AI did not finish reading in time", "timeout");
+
+/** `p`, or a timeout error once `at` has passed. The engine's own call is not cancelled, only no longer waited for. */
+function before<T>(p: Promise<T>, at: number | null): Promise<T> {
+  if (at === null) return p;
+  const left = at - Date.now();
+  if (left <= 0) return Promise.reject(deadlineError());
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(deadlineError()), left)));
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Reader then Reasoner with one engine. Never throws: a failure comes back as
+ * a failed result, with what the calls made so far used (a failed call is
+ * billed too). `retries` = how many times a failed attempt is tried again.
+ */
+async function readWith(
+  engine: Engine,
+  pages: PageImage[],
+  opts: { live?: ReturnType<typeof liveSaver> | null; retries?: number; deadlineAt?: number | null } = {},
+): Promise<EngineResult> {
+  const meter = createUsageMeter();
+  const started = Date.now();
+  const deadlineAt = opts.deadlineAt ?? null;
+  const base = { engine: engine.label, reader_id: engine.reader.id, reasoner_id: engine.reasoner.id, started_at: new Date(started).toISOString() };
+  let retries = 0;
+  for (;;) {
+    let stage: "reader" | "reasoner" = "reader";
+    try {
+      const t0 = Date.now();
+      const read = await before(engine.reader.read(pages, opts.live?.reader, meter), deadlineAt);
+      const t1 = Date.now();
+
+      // Devanagari digits → ASCII in the mobile field only (PRD §7.5). A number that
+      // doesn't normalise to a valid Indian mobile is kept as read but flagged low.
+      const rawMobile = read.fields.mobile;
+      const mobile = normaliseMobile(rawMobile);
+      if (rawMobile && rawMobile.includes("?")) {
+        read.fields.mobile = null;
+        read.confidence.mobile = "low";
+      } else {
+        read.fields.mobile = mobile;
+        if (mobile && !isValidMobile(mobile)) read.confidence.mobile = "low";
+      }
+
+      stage = "reasoner";
+      opts.live?.reader(read); // the Reader's complete result, then the Reasoner's progress
+      const reasoned = await before(engine.reasoner.reason(read, opts.live?.reasoner, meter), deadlineAt);
+      const t2 = Date.now();
+      return {
+        ...base,
+        status: "succeeded",
+        finished_at: new Date(t2).toISOString(),
+        retries,
+        reader_ms: t1 - t0,
+        reasoner_ms: t2 - t1,
+        reader: read,
+        reasoner: reasoned,
+        error: null,
+        usage: meter.rows(),
+      };
+    } catch (e) {
+      const out = deadlineAt !== null && Date.now() >= deadlineAt;
+      if (retries < (opts.retries ?? 0) && !out) {
+        retries++;
+        continue;
+      }
+      const message = e instanceof AIError ? e.message : `AI reading failed: ${(e as Error)?.message ?? String(e)}`;
+      return {
+        ...base,
+        status: "failed",
+        finished_at: new Date().toISOString(),
+        retries,
+        reader_ms: null,
+        reasoner_ms: null,
+        reader: null,
+        reasoner: null,
+        error: { stage, code: e instanceof AIError ? e.code : "other", message },
+        usage: meter.rows(),
+      };
+    }
+  }
+}
+
+/** The whole reading must be recorded before the route's time limit (120 s) cuts it off. */
+const COMPARE_BUDGET_MS = 105_000;
+const BOTH_FAILED = "Both AI readings failed. Read it again, or enter the details by hand.";
+
 /**
  * Run Reader then Reasoner. Caller must have claimed the read first.
  * `user` is who started the reading (signed-in mobile), for the per-person AI cap.
+ *
+ * With a second engine configured (the blind comparison), both engines read
+ * the letter side by side, each tried once more if it fails, and both readings
+ * are stored: which one is Reading 1 follows the balanced shuffle. Nothing is
+ * shown while they read. If one fails the other stands alone; the failure is
+ * recorded against the engine that failed.
  */
 export async function runRead(token: string, user: string = ANONYMOUS): Promise<void> {
   const store = getStore();
+  const ev = store.evaluation ?? null;
+  const mode = evaluationMode();
   let version = -1;
   let live: ReturnType<typeof liveSaver> | null = null;
+
+  /** Mark the read as failed, unless the pages were rescanned meanwhile. */
+  const fail = (message: string, auditTo: string) => (a: Application) => {
+    if (a.status !== "reading" || (version >= 0 && (a.pages_version ?? 0) !== version)) return null; // rescanned meanwhile
+    a.status = "read_failed";
+    a.reading_live = null;
+    a.read_error = message;
+    a.read_error_code = null;
+    a.audit.push({ at: new Date().toISOString(), by: "system", action: "ai_read_failed", to: auditTo });
+    return a;
+  };
+
   try {
     const app = await store.get(token);
     if (!app) throw new Error("application not found");
@@ -108,9 +230,12 @@ export async function runRead(token: string, user: string = ANONYMOUS): Promise<
 
     const reader = getReader();
     const reasoner = getReasoner();
+    const main: Engine = { label: engineLabel(reader.id, reasoner.id), reader, reasoner };
 
-    // Spend from today's AI allowance before any model call (the mock engine is free).
-    const quota = reader.id === "mock" && reasoner.id === "mock" ? null : await takeAiRead(user);
+    // Spend from today's AI allowance before any model call (the mock engine is
+    // free). One reading per letter, however many engines read it.
+    const free = reader.id.startsWith("mock") && reasoner.id.startsWith("mock");
+    const quota = free ? null : await takeAiRead(user);
     if (quota && !quota.ok) {
       const total = quota.reason === "total";
       await store.update(token, (a) => {
@@ -126,57 +251,94 @@ export async function runRead(token: string, user: string = ANONYMOUS): Promise<
       return;
     }
 
-    live = liveSaver(token, version);
-    const t0 = Date.now();
-    const read = await reader.read(pages, live.reader);
-    const t1 = Date.now();
+    const record = (r: EngineResult, position: number): ReadingRecord => ({
+      ...r,
+      position,
+      run_label: mode.runLabel,
+      pages_version: version,
+      requested_by: user,
+    });
 
-    // Devanagari digits → ASCII in the mobile field only (PRD §7.5). A number that
-    // doesn't normalise to a valid Indian mobile is kept as read but flagged low.
-    const rawMobile = read.fields.mobile;
-    const mobile = normaliseMobile(rawMobile);
-    if (rawMobile && rawMobile.includes("?")) {
-      read.fields.mobile = null;
-      read.confidence.mobile = "low";
-    } else {
-      read.fields.mobile = mobile;
-      if (mobile && !isValidMobile(mobile)) read.confidence.mobile = "low";
+    // ---- two engines, blind (the comparison)
+    if (ev && mode.compare) {
+      const second: Engine = (() => {
+        const r = getCompareReader()!;
+        const s = getCompareReasoner()!;
+        return { label: engineLabel(r.id, s.id), reader: r, reasoner: s };
+      })();
+      const [first] = await ev.assignEngines(token, mode.runLabel!, engineOrder(main.label, second.label), (group, counts) =>
+        pickFirst(mode.seed, group, counts),
+      );
+      const deadlineAt = Date.now() + COMPARE_BUDGET_MS;
+      const [a, b] = await Promise.all([
+        readWith(main, pages, { retries: 1, deadlineAt }),
+        readWith(second, pages, { retries: 1, deadlineAt }),
+      ]);
+      const records = [record(a, first === main.label ? 1 : 2), record(b, first === second.label ? 1 : 2)];
+      const read = records.filter((r) => r.status === "succeeded").length;
+      await ev.finishRead(token, records, (doc) => {
+        if (read === 0) return fail(BOTH_FAILED, BOTH_FAILED)(doc);
+        if ((doc.pages_version ?? 0) !== version) return null; // pages were rescanned meanwhile — these readings are kept but not shown
+        doc.status = "read";
+        doc.read_error = null;
+        doc.read_error_code = null;
+        doc.reading_live = null;
+        // No engine name and no timing here: the reviewer sees this line.
+        doc.audit.push({ at: new Date().toISOString(), by: "system", action: `ai_read (${read} of 2)` });
+        return doc;
+      });
+      return;
     }
 
-    live.reader(read); // the Reader's complete result, then the Reasoner's progress
-    const reasoned = await reasoner.reason(read, live.reasoner);
-    const t2 = Date.now();
+    // ---- one engine
+    live = liveSaver(token, version);
+    const result = await readWith(main, pages, { live });
     await live.stop();
 
-    await store.update(token, (a) => {
+    const succeed = (a: Application) => {
       if ((a.pages_version ?? 0) !== version) return null; // pages were rescanned meanwhile — discard this read
       a.status = "read";
       a.read_error = null;
       a.read_error_code = null;
       a.reading_live = null;
-      a.extraction = {
-        reader: read,
-        reasoner: reasoned,
-        engine: { reader: reader.id, reasoner: reasoner.id },
-        timings_ms: { reader: t1 - t0, reasoner: t2 - t1 },
-        read_at: new Date().toISOString(),
-      };
-      a.audit.push({ at: new Date().toISOString(), by: "system", action: `ai_read (${reader.id} / ${reasoner.id}, ${t2 - t0} ms)` });
+      a.audit.push({
+        at: new Date().toISOString(),
+        by: "system",
+        action: `ai_read (${reader.id} / ${reasoner.id}, ${(result.reader_ms ?? 0) + (result.reasoner_ms ?? 0)} ms)`,
+      });
       return a;
-    });
+    };
+    const failed = result.status === "failed" ? fail(result.error!.message, result.error!.message) : null;
+    if (failed) console.error(`[read] ${token}: ${result.error!.stage} failed (${result.error!.code}): ${result.error!.message}`);
+
+    if (ev) {
+      // The database keeps the reading itself (with its usage, or its failure); the document shows it as `extraction`.
+      await ev.finishRead(token, [record(result, 1)], failed ?? succeed);
+    } else {
+      await store.update(
+        token,
+        failed ??
+          ((a) => {
+            const next = succeed(a);
+            if (next) {
+              next.extraction = {
+                reader: result.reader!,
+                reasoner: result.reasoner!,
+                engine: { reader: reader.id, reasoner: reasoner.id },
+                timings_ms: { reader: result.reader_ms ?? 0, reasoner: result.reasoner_ms ?? 0 },
+                read_at: result.finished_at,
+              };
+            }
+            return next;
+          }),
+      );
+    }
   } catch (e) {
+    // Not an engine's failure (those come back as results): a missing page, the store, a misconfigured engine.
     const message = e instanceof AIError ? e.message : `AI reading failed: ${(e as Error).message}`;
     console.error(`[read] ${token}:`, e);
     await live?.stop();
-    await store.update(token, (a) => {
-      if (a.status !== "reading" || (version >= 0 && (a.pages_version ?? 0) !== version)) return null; // rescanned meanwhile
-      a.status = "read_failed";
-      a.reading_live = null;
-      a.read_error = message;
-      a.read_error_code = null;
-      a.audit.push({ at: new Date().toISOString(), by: "system", action: "ai_read_failed", to: message });
-      return a;
-    });
+    await store.update(token, fail(mode.compare ? BOTH_FAILED : message, message));
   }
 }
 
@@ -240,12 +402,14 @@ export async function verifyApplication(
   by: string,
   origin: string,
   onSpot?: { remark: string } | null,
+  /** A test run's review of the readings (marks, and Reading 2's verdicts). */
+  review?: ReviewBody | null,
 ) {
   const store = getStore();
   const now = new Date();
   fields = { ...fields, mobile: normaliseMobile(fields.mobile) };
 
-  const updated = await store.update(token, (a) => {
+  const verify = (a: Application) => {
     if (a.archived) throw new VerifyError("Archived — restore it first");
     if (isRouted(a.status)) {
       throw new VerifyError("Already verified");
@@ -281,7 +445,19 @@ export async function verifyApplication(
       a.audit.push({ at, by, action: "resolved_on_the_spot", to: onSpot.remark });
     }
     return a;
-  });
+  };
+  // With the database, the verifying save and its scores are one transaction:
+  // every field of the reading staff verified is scored accepted or edited
+  // (PRD §9), and in a test run the marks and Reading 2's verdicts go in with
+  // it, or nothing is saved (ReviewIncompleteError).
+  const updated = store.evaluation
+    ? await store.evaluation.verifyWithReview(token, verify, {
+        reviewer: by,
+        judgements: review?.judgements ?? {},
+        marks: review?.marks ?? [],
+        requireMarks: evaluationMode().marks,
+      })
+    : await store.update(token, verify);
   if (!updated) throw new VerifyError("Application not found");
 
   // WhatsApp message after the record is safely saved.

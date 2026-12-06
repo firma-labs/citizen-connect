@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppBar, BottomNav, Screen } from "@/components/ui/AppBar";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
+import { TwoChoice } from "@/components/ReadingReview";
 import { StatTile } from "@/components/ui/StatTile";
 import type { DashboardStats } from "@/lib/dashboard";
 import { useI18n, type MessageKey } from "@/lib/i18n";
@@ -207,10 +208,20 @@ export default function DashboardPage() {
   );
 }
 
-/** AI briefing for the Minister in English and Marathi, with Copy buttons. */
+/** One briefing as the server sends it; `id` is set in a test run, when it can be marked. */
+type BriefText = { en: string; mr: string; id?: string };
+
+/**
+ * AI briefing for the Minister in English and Marathi, with Copy buttons. In a
+ * test run each briefing is marked acceptable or not; with two engines compared
+ * there are two, shown as unnamed tabs.
+ */
 function Briefing() {
-  const { t, date } = useI18n();
-  const [brief, setBrief] = useState<{ en: string; mr: string; at: string } | null>(null);
+  const { t, date, num } = useI18n();
+  const [brief, setBrief] = useState<{ versions: BriefText[]; at: string } | null>(null);
+  const [shown, setShown] = useState(0);
+  const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const [markError, setMarkError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<"en" | "mr" | null>(null);
@@ -223,7 +234,11 @@ function Briefing() {
       const body = await res.json().catch(() => ({}));
       if (res.status === 429) throw new Error(t(body.code === "daily_limit" ? "dash.brief.limit" : "dash.brief.limitTotal"));
       if (!res.ok) throw new Error(body.error ?? `${res.status}`);
-      setBrief({ ...body.briefing, at: body.generated_at });
+      const review: BriefText[] | undefined = body.review;
+      setBrief({ versions: review?.length ? review : [body.briefing], at: body.generated_at });
+      setShown(0);
+      setMarks({});
+      setMarkError(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -231,13 +246,32 @@ function Briefing() {
     }
   }
 
+  const current = brief ? brief.versions[Math.min(shown, brief.versions.length - 1)] : null;
+
   async function copy(lang: "en" | "mr") {
-    if (!brief) return;
+    if (!current) return;
     try {
-      await navigator.clipboard.writeText(brief[lang]);
+      await navigator.clipboard.writeText(current[lang]);
       setCopied(lang);
       setTimeout(() => setCopied(null), 2000);
     } catch {}
+  }
+
+  async function mark(id: string, acceptable: boolean) {
+    const before = marks;
+    setMarks({ ...marks, [id]: acceptable });
+    setMarkError(false);
+    try {
+      const res = await fetch("/api/dashboard/briefing/mark", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, acceptable }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+    } catch {
+      setMarks(before);
+      setMarkError(true);
+    }
   }
 
   return (
@@ -258,8 +292,28 @@ function Briefing() {
           {error}
         </Notice>
       )}
-      {brief && (
+      {brief && current && (
         <>
+          {brief.versions.length > 1 && (
+            <div role="tablist" aria-labelledby="brief-title" className="mt-4 grid grid-cols-2 border-b border-rule">
+              {brief.versions.map((v, i) => {
+                const on = shown === i;
+                return (
+                  <button
+                    key={v.id ?? i}
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setShown(i)}
+                    className={`relative flex min-h-12 items-center justify-center gap-2 px-2 font-semibold transition-colors ${on ? "text-primary" : "text-ink-3 hover:bg-ink/5 hover:text-ink"}`}
+                  >
+                    {t("review.brief.version", { n: num(i + 1) })}
+                    {v.id && !(v.id in marks) && <span aria-hidden className="h-2 w-2 rounded-full bg-marigold-500" />}
+                    {on && <span aria-hidden className="absolute inset-x-6 bottom-0 h-[3px] rounded-t-full bg-primary" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             {(["en", "mr"] as const).map((lang) => (
               <div key={lang} className={`rounded-[var(--radius-panel)] p-4 ${lang === "en" ? "bg-primary-container" : "bg-marigold-50"}`}>
@@ -272,11 +326,31 @@ function Briefing() {
                   </Button>
                 </div>
                 <p lang={lang} className="whitespace-pre-wrap leading-relaxed">
-                  {brief[lang]}
+                  {current[lang]}
                 </p>
               </div>
             ))}
           </div>
+          {current.id && (
+            <div className="mt-4 rounded-[var(--radius-panel)] bg-surface-container p-4">
+              <TwoChoice
+                key={current.id}
+                name={`brief-mark-${current.id}`}
+                legend={t("review.brief.mark")}
+                value={current.id in marks ? (marks[current.id] ? "yes" : "no") : null}
+                onChange={(v) => void mark(current.id!, v === "yes")}
+                options={[
+                  { value: "yes", label: t("review.mark.acceptable") },
+                  { value: "no", label: t("review.mark.notAcceptable"), tone: "bad" },
+                ]}
+              />
+              {markError && (
+                <p className="mt-2 text-[0.9rem] font-semibold text-red-600" role="alert">
+                  {t("review.brief.markFailed")}
+                </p>
+              )}
+            </div>
+          )}
           <p className="mt-2 text-[0.85rem] text-ink-3">{t("dash.brief.at", { date: date(brief.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) })}</p>
         </>
       )}

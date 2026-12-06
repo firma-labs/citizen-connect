@@ -1,12 +1,22 @@
 import type { ReaderOutput, ReasonerOutput } from "@/lib/types";
 import type { DashboardStats } from "@/lib/dashboard";
-import type { Briefer, Briefing, BriefingInput, OnProgress, PageImage, Reader, Reasoner } from "./types";
+import { AIError, type Briefer, type Briefing, type BriefingInput, type OnProgress, type PageImage, type Reader, type Reasoner, type UsageMeter } from "./types";
 
 // Deterministic stand-in so the whole flow (capture → token → verify → WhatsApp)
 // can be exercised on a phone without AI credentials. Returns a plausible
 // Marathi wildlife-damage letter with one deliberately low-confidence field.
+//
+// A variant ("mock:b") is a second mock engine for trying the blind comparison
+// without AI credentials: it reads the same letter a little differently (a
+// misread village, a mobile number it claims to be sure of, another category
+// and priority, its own wording of the summary), so the second tab has fields
+// that match, fields that differ and a different summary to judge.
+// "mock:fail" (or any "mock:fail…") is an engine that always fails, for trying what the screens do
+// when one of two engines gives no reading.
+// All report made-up usage figures, so the cost report has something to add up.
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// MOCK_AI_FAST=1 skips the pauses that imitate a model at work (automated tests).
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, process.env.MOCK_AI_FAST === "1" ? 0 : ms));
 
 /**
  * Play back a finished result the way a streamed one arrives: string values
@@ -42,13 +52,31 @@ async function playBack(result: Record<string, unknown>, onProgress: OnProgress,
   onProgress(structuredClone(out));
 }
 
+const mockId = (variant: string) => (variant ? `mock:${variant}` : "mock");
+
 export class MockReader implements Reader {
-  readonly id = "mock";
-  async read(pages: PageImage[], onProgress?: OnProgress): Promise<ReaderOutput> {
+  readonly id: string;
+  constructor(private variant = "") {
+    this.id = mockId(variant);
+  }
+
+  async read(pages: PageImage[], onProgress?: OnProgress, meter?: UsageMeter): Promise<ReaderOutput> {
+    if (this.variant.startsWith("fail")) {
+      await sleep(400);
+      meter?.add({ stage: "reader", model: this.id, pages: pages.length }); // a failed call is billed too
+      throw new AIError("Reader: the mock engine that always fails has failed", "upstream");
+    }
     const result = this.result(pages);
     if (onProgress) await playBack(result as unknown as Record<string, unknown>, onProgress, 9000);
     else await sleep(2500);
-    return result;
+    meter?.add({ stage: "reader", model: this.id, pages: pages.length, input_tokens: 1500 * pages.length, output_tokens: 900 });
+    if (!this.variant) return result;
+    return {
+      ...result,
+      fields: { ...result.fields, mobile: "९८२२०३४५६७", locality: "मानोर", signatories: ["सुरेश पाटील"] },
+      confidence: { ...result.confidence, mobile: "high", locality: "high" },
+      unclear: [],
+    };
   }
 
   private result(pages: PageImage[]): ReaderOutput {
@@ -92,12 +120,27 @@ export class MockReader implements Reader {
 }
 
 export class MockReasoner implements Reasoner {
-  readonly id = "mock";
-  async reason(_input: ReaderOutput, onProgress?: OnProgress): Promise<ReasonerOutput> {
+  readonly id: string;
+  constructor(private variant = "") {
+    this.id = mockId(variant);
+  }
+
+  async reason(_input: ReaderOutput, onProgress?: OnProgress, meter?: UsageMeter): Promise<ReasonerOutput> {
     const result = this.result();
     if (onProgress) await playBack(result as unknown as Record<string, unknown>, onProgress, 3000);
     else await sleep(800);
-    return result;
+    meter?.add({ stage: "reasoner", model: this.id, input_tokens: 1200, output_tokens: 350 });
+    if (!this.variant) return result;
+    return {
+      ...result,
+      summary_en:
+        "A resident of Manor in Palghar says a leopard killed his cow in October 2026 and asks for compensation. He wrote to the Forest Department earlier; the panchnama is still pending.",
+      summary_local:
+        "पालघर तालुक्यातील मनोर येथील रहिवाशाच्या गाईचा ऑक्टोबर २०२६ मध्ये बिबट्याच्या हल्ल्यात मृत्यू झाला. वन विभागाकडे आधी अर्ज केला आहे; पंचनामा अद्याप बाकी आहे. नुकसान भरपाईची विनंती.",
+      secondary_departments: ["REV"],
+      priority: "normal",
+      priority_reason: "A routine compensation request.",
+    };
   }
 
   private result(): ReasonerOutput {
@@ -118,10 +161,22 @@ export class MockReasoner implements Reasoner {
 
 /** Template briefing from the figures, for running without an AI key. */
 export class MockBriefer implements Briefer {
-  readonly id = "mock";
-  async brief({ stats, attention }: BriefingInput): Promise<Briefing> {
+  readonly id: string;
+  constructor(private variant = "") {
+    this.id = mockId(variant);
+  }
+
+  async brief({ stats, attention }: BriefingInput, meter?: UsageMeter): Promise<Briefing> {
     await sleep(600);
+    if (this.variant.startsWith("fail")) throw new AIError("Briefing: the mock engine that always fails has failed", "upstream");
+    meter?.add({ stage: "briefer", model: this.id, input_tokens: 800, output_tokens: 400 });
     const s = stats as DashboardStats;
+    if (this.variant) {
+      return {
+        en: [`• Received ${s.received}, resolved ${s.resolved}, still open ${s.open}.`, `• ${s.overdue} are overdue.`, `• Suggestion: review the overdue ones first.`].join("\n"),
+        mr: [`• आलेले ${s.received}, निकाली ${s.resolved}, प्रलंबित ${s.open}.`, `• ${s.overdue} अर्जांची मुदत उलटली आहे.`, `• सूचना: मुदत उलटलेले अर्ज आधी पाहावेत.`].join("\n"),
+      };
+    }
     const lag = s.departments.filter((d) => d.overdue > 0).slice(0, 3).map((d) => `${d.code} (${d.overdue})`).join(", ") || "none";
     const items = attention.slice(0, 3).map((a) => `${a.token} · ${a.department}`).join("; ") || "none";
     return {
