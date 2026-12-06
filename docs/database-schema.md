@@ -17,23 +17,29 @@ This is the schema only. The app still runs on JSON files (local) and Vercel Blo
 | `db/reports/*.sql` | Ten report queries, one `SELECT` each |
 | `db/maintenance/*.sql` | Delete a test run, delete an office's records, rebuild scores for imported records |
 | `scripts/db-proof.mts` | Loads mock applications and checks the round trip and the report figures (67 checks) |
-| `supabase/config.toml` | A local Supabase in Docker for this project. Database only by default; Studio is off |
-| `db/local.sh` | Starts and stops that local database, with or without Studio |
+| `supabase/config.toml` | A local Supabase in Docker for this project: the database and Studio |
+| `db/local.sh` | Starts and stops that local database and Studio |
 
 `001` and `002` are what the app needs to run as it does today. `003` is needed before the acceptance test, with one engine or two. `004` is needed only for the two-engine comparison.
 
 ### Running it locally
 
-The database alone, with the migrations applied:
+With the app, through the dev script:
+
+```bash
+./scripts/dev.sh start
+```
+
+```bash
+./scripts/dev.sh stop
+```
+
+`start` brings up the app, its phone URL, the local database and Supabase Studio (the table browser and SQL editor), and applies the migrations. `stop` shuts all of it down, and so does Ctrl+C in the terminal running `start`: the database and Studio go down with the server. The data is kept between runs. Docker must be running.
+
+Without the app, for work on the schema:
 
 ```bash
 npm run db:start
-```
-
-The same with Studio, the table browser and SQL editor:
-
-```bash
-npm run db:studio
 ```
 
 ```bash
@@ -44,15 +50,11 @@ npm run db:proof
 npm run db:stop
 ```
 
-`./scripts/dev.sh stop` (or `npm run dev:stop`) shuts down everything `./scripts/dev.sh start` brings up: the app, its tailscale config and the local database containers.
-
-The dev script brings the database up with the app: `./scripts/dev.sh start`, or `./scripts/dev.sh start --studio` for Studio as well. `--no-db` skips it, for a machine without Docker running; the app does not use the database yet.
-
 The local database is off until one of these scripts starts it. The Supabase CLI creates its containers to restart whenever Docker starts; `db/local.sh` switches that off after every start, so nothing comes back on its own after the Mac or Docker restarts. For the same reason, start it through the scripts rather than with `supabase start` by hand.
 
-Studio is off in `supabase/config.toml` to keep the local stack light (it brings three more containers). `--studio` turns it on for that start by overriding the setting through the environment (`SUPABASE_STUDIO_ENABLED`, `SUPABASE_API_ENABLED`); a later start without the switch turns it off again. The data is kept either way.
+Studio is switched off in `supabase/config.toml`; the scripts turn it on at every start by overriding the setting through the environment (`SUPABASE_STUDIO_ENABLED`, `SUPABASE_API_ENABLED`).
 
-The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio, when on, is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is not a dependency of this repository (see open decision 14): `db/local.sh` uses the project's own copy if one is installed, else one on the PATH, else `npx supabase`, which fetches it on first use.
+The local database is `postgresql://postgres:postgres@127.0.0.1:54422/postgres` and Studio is at `http://127.0.0.1:54423`. Ports are 544xx so the stack runs beside another local Supabase project on the default ports. The Supabase command line tool is not a dependency of this repository (see open decision 14): `db/local.sh` uses the project's own copy if one is installed, else one on the PATH, else `npx supabase`, which fetches it on first use.
 
 The proof script creates its own scratch database on that server, runs everything there and drops it. It needs `psql` on the PATH and a Node version that runs TypeScript directly (22.18 or later; tested on 24.3). `DATABASE_URL=... npm run db:proof` points it at another server.
 

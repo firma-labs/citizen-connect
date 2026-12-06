@@ -3,17 +3,15 @@
 # It is off until the project's scripts bring it up. Its containers do not
 # start on their own when the Mac or Docker starts.
 #
-#   ./scripts/dev.sh start             the app and the database
-#   ./scripts/dev.sh start --studio    the app, the database and Studio
-#   ./scripts/dev.sh stop              shut all of it down
-#   db/local.sh start [--studio]       the database alone (also: stop, status)
+#   ./scripts/dev.sh start             the app, the database and Studio
+#   ./scripts/dev.sh stop              shut all of it down (so does Ctrl+C on start)
+#   db/local.sh start                  the database and Studio without the app (also: stop, status)
 #
 # Start it through those scripts, not with `supabase start` by hand: the CLI
 # creates containers that restart with Docker, and db/local.sh switches that off.
 #
-# Only the database runs by default. Studio (the table browser and SQL editor)
-# and the API gateway it is served through are off in this file and are turned
-# on for one start by the --studio switch.
+# Studio (the table browser and SQL editor) and the API gateway it is served
+# through are off in this file. The scripts turn both on at every start.
 #
 # The schema is plain PostgreSQL (it must also run on Amazon RDS), so the app
 # talks to the database directly and uses none of Supabase's Auth, Realtime,
@@ -50,15 +48,14 @@ enabled = false
 
 [studio]
 # Table browser and SQL editor: http://127.0.0.1:54423
-# Off to keep the local stack light. Turned on for one start by
-# ./scripts/dev.sh start --studio (or db/local.sh start --studio).
+# Off here; turned on at every start by ./scripts/dev.sh start and db/local.sh start.
 enabled = false
 port = 54423
 api_url = "http://127.0.0.1"
 
 [api]
 # The app does not use the REST API. Studio is served through this gateway,
-# so the --studio switch turns it on together with Studio.
+# so the scripts turn it on together with Studio.
 enabled = false
 port = 54421
 schemas = ["public"]

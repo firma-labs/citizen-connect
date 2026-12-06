@@ -2,26 +2,21 @@
 #
 # Citizen Connect — local start and stop.
 #
-#   ./scripts/dev.sh start [options]    bring everything up; runs each stage in order and
-#                                       stops at the first one that fails
-#   ./scripts/dev.sh stop [options]     shut everything down: the app on :4000, the tailscale
-#                                       config this script added, and the local database
-#                                       (the Supabase containers, Studio included)
+#   ./scripts/dev.sh start [options]    bring everything up: the app on :4000, its phone URL,
+#                                       the local database and Supabase Studio. Runs each
+#                                       stage in order and stops at the first one that fails.
+#   ./scripts/dev.sh stop               shut everything down: the app, the tailscale config
+#                                       this script added, the database and Studio
+#
+# Everything this script starts goes down with the server: Ctrl+C in the
+# terminal running `start` does the same as `stop`.
 #
 # Options for start:
-#   (none)            dev server (hot reload) on :4000 + tailscale serve (tailnet only)
-#                     + the local database
+#   (none)            dev server (hot reload) + tailscale serve (tailnet only)
 #   --prod            production build + `next start` — fast, no on-demand compiling or
 #                     reloads; use for phone testing. Code changes need a restart.
 #   --funnel          expose on the public internet via tailscale funnel
-#   --studio          also turn on Supabase Studio (table browser and SQL editor). Studio
-#                     is off in supabase/config.toml; this switch is the way to turn it on.
-#   --no-tailscale    no phone URL
-#   --no-db           do not start the local database (no Docker needed)
-#
-# Options for stop:
-#   --no-db           leave the local database running
-#   --no-tailscale    leave tailscale alone
+#   --no-tailscale    no phone URL (with stop: leave tailscale alone)
 #
 # Options combine, e.g. `./scripts/dev.sh start --prod --funnel`.
 #
@@ -33,13 +28,13 @@
 # Data: JSON files in .data/ on this machine in every mode (Vercel Blob is used
 # only when deployed on Vercel).
 #
-# Local database: `start` is what brings up the local PostgreSQL (Supabase in
-# Docker, supabase/config.toml) and applies db/migrations/. Its containers do
-# not start on their own when the Mac or Docker starts. It keeps running after
-# Ctrl+C; `./scripts/dev.sh stop` shuts it down. The app does not use it yet.
+# Local database: PostgreSQL and Studio run as Supabase containers in Docker
+# (supabase/config.toml), so Docker must be running. They are off until `start`
+# brings them up and applies db/migrations/, and they do not start on their own
+# when the Mac or Docker starts. The data is kept between runs. The app does
+# not use the database yet.
 #
-# With `start` the Next.js server runs in the foreground; Ctrl+C stops it and
-# removes the tailscale config this script added.
+# With `start` the Next.js server runs in the foreground.
 
 set -uo pipefail
 
@@ -50,10 +45,8 @@ TS_HTTPS_PORT="${TS_HTTPS_PORT:-8443}"
 USE_FUNNEL=0
 USE_TAILSCALE=1
 PROD=0
-USE_DB=1
-USE_STUDIO=0
 COMMAND=""
-usage() { sed -n '2,42p' "$0"; }
+usage() { sed -n '2,36p' "$0"; }
 for arg in "$@"; do
   case "$arg" in
     start|stop)
@@ -62,15 +55,17 @@ for arg in "$@"; do
     --funnel) USE_FUNNEL=1 ;;
     --no-tailscale) USE_TAILSCALE=0 ;;
     --prod|--production) PROD=1 ;;
-    --no-db) USE_DB=0 ;;
-    --studio) USE_STUDIO=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
 [ -z "$COMMAND" ] && { usage; exit 2; }
 STOP=$([ "$COMMAND" = stop ] && echo 1 || echo 0)
-[ "$STOP" = 0 ] && [ "$USE_DB" = 0 ] && [ "$USE_STUDIO" = 1 ] && { echo "--studio needs the database: drop --no-db"; exit 2; }
+
+# Which run of this script the local database and the tailscale config belong
+# to. A newer `start`, or `stop`, takes this over, so an older run that is still
+# shutting down does not switch off what the newer one has just brought up.
+OWNER_FILE="${TMPDIR:-/tmp}/citizen-connect-dev.owner"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -111,6 +106,7 @@ free_app_port() {
 # --- stop: shut down everything `start` brings up, then exit --------------------
 if [ "$STOP" = 1 ]; then
   cd "$REPO_ROOT" || fail_and_stop "could not cd into $REPO_ROOT"
+  rm -f "$OWNER_FILE"
 
   log_stage "Stopping the app on port $APP_PORT"
   free_app_port || fail_and_stop "port $APP_PORT still in use"
@@ -122,11 +118,9 @@ if [ "$STOP" = 1 ]; then
     log_ok "no tailscale serve or funnel on :$TS_HTTPS_PORT"
   fi
 
-  if [ "$USE_DB" = 1 ]; then
-    log_stage "Stopping the local database"
-    ./db/local.sh stop || fail_and_stop "the local database did not stop"
-    log_ok "local database is down (its data is kept)"
-  fi
+  log_stage "Stopping the local database and Studio"
+  ./db/local.sh stop || fail_and_stop "the local database did not stop"
+  log_ok "local database and Studio are down (the data is kept)"
   exit 0
 fi
 
@@ -144,20 +138,36 @@ if [ ! -f .env.local ] && ! grep -qE "^ANTHROPIC_API_KEY=.+" .env 2>/dev/null; t
   log_info "no ANTHROPIC_API_KEY in .env / .env.local — AI runs in mock mode, store is local files (.data/). See .env.example."
 fi
 
-# --- Stage: local database (skipped with --no-db) --------------------------------
-if [ "$USE_DB" = 1 ]; then
-  log_stage "Starting the local database$([ "$USE_STUDIO" = 1 ] && echo " with Studio")"
-  if [ "$USE_STUDIO" = 1 ]; then
-    ./db/local.sh start --studio || fail_and_stop "the local database did not start (--no-db starts the app without it)"
-  else
-    ./db/local.sh start || fail_and_stop "the local database did not start (--no-db starts the app without it)"
+# --- Shutdown: everything this run started goes down with the server -------------
+TS_URL=""
+DB_STARTED=0
+cleanup() {
+  # A newer start (or stop) has taken over: leave what it is using alone.
+  [ "$(cat "$OWNER_FILE" 2>/dev/null)" = "$$" ] || return 0
+  rm -f "$OWNER_FILE"
+  if [ "$USE_TAILSCALE" = 1 ] && [ -n "$TS_URL" ]; then
+    echo -e "\n${YELLOW}Removing tailscale config for :$TS_HTTPS_PORT${NC}"
+    if [ "$USE_FUNNEL" = 1 ]; then ts funnel --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true; fi
+    ts serve --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true
   fi
-  log_ok "local database is up"
-fi
+  if [ "$DB_STARTED" = 1 ]; then
+    echo -e "\n${YELLOW}Stopping the local database and Studio${NC}"
+    ./db/local.sh stop || true
+  fi
+}
 
 # --- Stage: free the app port --------------------------------------------------
+# This run takes over first, so a run that is stopped here leaves the database alone.
+echo "$$" > "$OWNER_FILE"
+trap cleanup EXIT
 log_stage "Freeing port $APP_PORT"
 free_app_port || fail_and_stop "port $APP_PORT still in use"
+
+# --- Stage: local database and Studio --------------------------------------------
+log_stage "Starting the local database and Studio"
+DB_STARTED=1
+./db/local.sh start || fail_and_stop "the local database did not start (is Docker running?)"
+log_ok "local database and Studio are up"
 
 # --- Stage: production build (before the phone URL goes live) --------------------
 if [ "$PROD" = 1 ]; then
@@ -169,15 +179,6 @@ if [ "$PROD" = 1 ]; then
 fi
 
 # --- Stage: tailscale ------------------------------------------------------------
-TS_URL=""
-cleanup() {
-  if [ "$USE_TAILSCALE" = 1 ] && [ -n "$TS_URL" ]; then
-    echo -e "\n${YELLOW}Removing tailscale config for :$TS_HTTPS_PORT${NC}"
-    if [ "$USE_FUNNEL" = 1 ]; then ts funnel --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true; fi
-    ts serve --https="$TS_HTTPS_PORT" off >/dev/null 2>&1 || true
-  fi
-}
-
 ts_is_serving() {
   ts serve status --json 2>/dev/null | tr -d ' \n' \
     | grep -Eq "\"Proxy\":\"http://(localhost|127\.0\.0\.1):$APP_PORT\"" || return 1
@@ -202,7 +203,6 @@ if [ "$USE_TAILSCALE" = 1 ]; then
   for _ in $(seq 1 20); do ts_is_serving && break; sleep 0.5; done
   ts_is_serving || { cat /tmp/citizen-connect-tailscale.log; fail_and_stop "tailscale $MODE config did not become active"; }
   TS_URL="https://$TS_HOST:$TS_HTTPS_PORT"
-  trap cleanup EXIT
   export ALLOWED_DEV_ORIGINS="$TS_HOST" PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-$TS_URL}"
   log_ok "tailscale $MODE → $TS_URL"
   [ "$USE_FUNNEL" = 1 ] && echo -e "${YELLOW}  Public internet exposure — mock letters only, no login in this pilot build.${NC}"
@@ -220,9 +220,9 @@ print_banner() {
     node -e 'require("qrcode").toString(process.argv[1],{type:"terminal",small:true},(e,s)=>{if(!e)console.log(s)})' "$TS_URL" 2>/dev/null || true
   fi
   echo "  Health: http://localhost:$APP_PORT/api/health"
-  if [ "$USE_DB" = 1 ]; then echo "  Database: postgresql://postgres:postgres@127.0.0.1:54422/postgres"; fi
-  if [ "$USE_STUDIO" = 1 ]; then echo "  Studio: http://127.0.0.1:54423"; fi
-  echo "  Ctrl+C to stop."
+  echo "  Database: postgresql://postgres:postgres@127.0.0.1:54422/postgres"
+  echo "  Studio: http://127.0.0.1:54423"
+  echo "  Ctrl+C to stop everything."
 }
 
 if [ "$PROD" = 1 ]; then

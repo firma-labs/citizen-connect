@@ -20,7 +20,6 @@
     "i18n:export": "node scripts/i18n.mjs export",
     "i18n:import": "node scripts/i18n.mjs import",
     "db:start": "db/local.sh start",
-    "db:studio": "db/local.sh start --studio",
     "db:stop": "db/local.sh stop",
     "dev:stop": "./scripts/dev.sh stop",
     "db:migrate:local": "db/migrate.sh --local",

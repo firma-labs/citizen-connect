@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# The local database for Citizen Connect: Supabase in Docker, as set up in
-# supabase/config.toml.
+# The local database for Citizen Connect: PostgreSQL and Supabase Studio, run
+# in Docker as set up in supabase/config.toml. scripts/dev.sh calls this; use it
+# directly to have the database without the app.
 #
-#   db/local.sh start            database only, then apply db/migrations/
-#   db/local.sh start --studio   the same, with Studio (table browser, SQL editor)
-#   db/local.sh stop             stop it; the data is kept in a Docker volume
-#   db/local.sh status           what is running, and where
+#   db/local.sh start    database and Studio, then apply db/migrations/
+#   db/local.sh stop     stop both; the data is kept in a Docker volume
+#   db/local.sh status   what is running, and where
 #
-# Studio is off in supabase/config.toml; --studio turns it on for this start.
-# A later start without --studio turns it off again.
+# Studio is switched off in supabase/config.toml and turned on by this script
+# at every start.
 #
 # The containers are told not to restart on their own, so they stay down when
-# the Mac or Docker starts and come up only when this script (or
-# scripts/dev.sh, which calls it) starts them.
+# the Mac or Docker starts and come up only when this script starts them.
 #
 # Uses the Supabase CLI: the project's own if installed, else one on the PATH,
 # else `npx supabase`. SUPABASE_CLI=/path/to/supabase names a specific one.
@@ -38,48 +37,36 @@ leftover() { [ -n "$(docker ps -aq --filter "label=com.supabase.cli.project=$PRO
 stop_stack() { local out; out="$(cli stop 2>&1)" || { echo "$out" >&2; return 1; }; }
 
 COMMAND="${1:-}"
-[ $# -gt 0 ] && shift
-STUDIO=0
-for arg in "$@"; do
-  case "$arg" in
-    --studio) STUDIO=1 ;;
-    *) echo "unknown option: $arg" >&2; exit 2 ;;
-  esac
-done
+[ $# -gt 1 ] && { echo "unknown option: $2" >&2; exit 2; }
 
 case "$COMMAND" in
   start)
     docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker Desktop and try again." >&2; exit 1; }
-    # Already running, but with Studio in the other state: restart to change it.
-    if running db; then
-      if { [ "$STUDIO" = 1 ] && ! running studio; } || { [ "$STUDIO" = 0 ] && running studio; }; then
-        echo "  restarting the local database to turn Studio $([ "$STUDIO" = 1 ] && echo on || echo off)"
-        stop_stack
-      fi
+    # Running without Studio (started some other way): restart to bring Studio up.
+    if running db && ! running studio; then
+      echo "  restarting the local database to turn Studio on"
+      stop_stack
     fi
     if ! running db; then
       # Clear away containers left stopped by a Docker restart, or the start trips over them.
       if leftover; then stop_stack; fi
-      if [ "$STUDIO" = 1 ]; then
-        # These two settings override supabase/config.toml for this start only.
-        SUPABASE_STUDIO_ENABLED=true SUPABASE_API_ENABLED=true cli start >/dev/null
-      else
-        cli start >/dev/null
-      fi
+      # These two settings turn on what supabase/config.toml leaves off: Studio,
+      # and the API gateway it is served through.
+      SUPABASE_STUDIO_ENABLED=true SUPABASE_API_ENABLED=true cli start >/dev/null
     fi
     # The CLI creates its containers with "restart unless stopped", which brings
     # them back whenever Docker starts. Switch that off for this project's containers.
     docker ps -q --filter "label=com.supabase.cli.project=$PROJECT" | xargs docker update --restart=no >/dev/null
     "$ROOT/db/migrate.sh" --local
     echo "  database  $DB_URL"
-    if running studio; then echo "  Studio    $STUDIO_URL"; else echo "  Studio    off (start with --studio to turn it on)"; fi
+    echo "  Studio    $STUDIO_URL"
     ;;
   stop)
     if ! docker info >/dev/null 2>&1; then
       echo "  Docker is not running, so the local database is not either"
     elif leftover; then
       stop_stack
-      echo "  the local database is stopped; its data is kept in a Docker volume"
+      echo "  the local database and Studio are stopped; the data is kept in a Docker volume"
     else
       echo "  the local database is not running"
     fi
@@ -93,7 +80,7 @@ case "$COMMAND" in
     fi
     ;;
   *)
-    sed -n '2,17p' "${BASH_SOURCE[0]}"
+    sed -n '2,16p' "${BASH_SOURCE[0]}"
     exit 2
     ;;
 esac

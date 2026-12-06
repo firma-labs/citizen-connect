@@ -9,13 +9,13 @@ scan pages in the phone browser → token + QR instantly → AI reads → staff 
 
 ```bash
 ./scripts/dev.sh start                 # dev server (hot reload) on :4000 + tailscale serve (tailnet only)
+                                       # + the local database and Studio (Docker must be running)
 ./scripts/dev.sh start --prod          # production build + next start: fast, no on-demand compiling
                                        # or reloads — best for phone testing; restart after code changes
 ./scripts/dev.sh start --funnel        # public URL via tailscale funnel (no login in this build)
 ./scripts/dev.sh start --prod --funnel # flags combine
-./scripts/dev.sh start --studio        # also turn on Supabase Studio for the local database
-./scripts/dev.sh start --no-db         # skip the local database (no Docker needed)
-./scripts/dev.sh stop                  # shut everything down: the app, tailscale, the local database
+./scripts/dev.sh stop                  # shut everything down: the app, tailscale, the local database and Studio
+                                       # (Ctrl+C on start does the same)
 ```
 
 Phone URL: `https://<machine>.<tailnet>.ts.net:8443`. Port 8443 keeps it separate from any other
